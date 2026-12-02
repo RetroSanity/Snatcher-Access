@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.31
+-- Snatcher Access, version 0.32
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.31', frame = 0, hooks = {}}
+local A = {version = '0.32', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -484,6 +484,40 @@ local function dialogue()
 	prev.st = st
 end
 
+-- Long menus (like Jordan's fact file) scroll in pages, and 0x9710 is the cursor's row on the
+-- current page, with the page number at 0x9715. The game copies the highlighted item's text to
+-- 0x96E9, so for a paged menu the item is found by that text.
+local function letters(t) return (t or ''):upper():gsub('[^%w]', '') end
+local pagedKey, pagedIndex = nil, nil
+local function menu_index(items)
+	local cur, page = u8(0x9710), u8(0x9715)
+	if page == 0 and cur < #items then return cur end
+	-- The start of the highlighted text is part of the key, read as plain numbers, because the
+	-- game updates that text a moment after the cursor.
+	local key = cur .. ':' .. page .. ':' .. memory.read_u32_be(0x96E9, D) .. ':' .. memory.read_u32_be(0x96ED, D) .. ':' .. table.concat(items, '|')
+	if key == pagedKey then return pagedIndex end
+	local raw = memory.read_bytes_as_array(0x96E9, 48, D)
+	local chars = {}
+	for i = 1, #raw do
+		local b = raw[i]
+		if b == 0xFF or b == 0 then break end
+		if b >= 0x20 and b < 0x7F then chars[#chars + 1] = string.char(b) end
+	end
+	local sel = letters(table.concat(chars))
+	local found = nil
+	if sel ~= '' then
+		for i, it in ipairs(items) do
+			if letters(it) == sel then found = i - 1; break end
+		end
+	end
+	if not found then
+		local guess = cur + (math.max(page, 1) - 1) * 4
+		if guess < #items then found = guess end
+	end
+	pagedKey, pagedIndex = key, found
+	return found
+end
+
 local function menus()
 	local active = u8(0x788D) == 1
 	if not active then
@@ -494,9 +528,15 @@ local function menus()
 	local items = menu_items(not prev.menuActive)
 	if not items then prev.menuActive = true; return end
 	local key = table.concat(items, '|')
-	local cur = u8(0x9710)
-	if cur >= #items then prev.menuActive = true; return end
+	local cur = menu_index(items)
+	if not cur then prev.menuActive = true; return end
 	local line = items[cur + 1] .. ', ' .. (cur + 1) .. ' of ' .. #items
+	-- When a paged menu turns the page, the cursor, page number and highlighted text change on
+	-- different frames, so a paged menu's choice is only read once it has held for a few frames.
+	if u8(0x9715) >= 1 then
+		if line ~= prev.menuPending then prev.menuPending, prev.menuPendingAt = line, A.frame end
+		if A.frame - prev.menuPendingAt < 4 then prev.menuActive = true; return end
+	end
 	if key ~= menuKey or not prev.menuActive then
 		-- A menu that opens right after a line of dialogue waits for that line.
 		say(line, (A.frame - msgFrame) > 150)
@@ -909,7 +949,8 @@ local function keyboard()
 			if A.screenValue then say(A.screenValue)
 			elseif u8(0x788D) == 1 then
 				local items = menu_items()
-				if items then say('Menu: ' .. table.concat(items, ', ') .. '. Selected: ' .. items[(u8(0x9710) % #items) + 1] .. '.')
+				local sel = items and menu_index(items)
+				if items then say('Menu: ' .. table.concat(items, ', ') .. '.' .. (sel and (' Selected: ' .. items[sel + 1] .. '.') or ''))
 				else say('No menu.') end
 			else say('No menu on screen.') end
 		elseif pressed('L') then say(A.targets())
