@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.27
+-- Snatcher Access, version 0.28
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.27', frame = 0, hooks = {}}
+local A = {version = '0.28', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -558,7 +558,8 @@ local function system_screens()
 	prev.screen = screen
 	local value = nil
 	if screen == 'bram' then
-		value = (u8(0xCDAC) == 1) and 'CD backup RAM cart, 2 of 2' or 'Internal backup RAM, 1 of 2'
+		-- Only the lowest bit is the cursor; the game can keep other flags in the rest of the byte.
+		value = (u8(0xCDAC) % 2 == 1) and 'CD backup RAM cart, 2 of 2' or 'Internal backup RAM, 1 of 2'
 	elseif screen == 'title' then
 		local c = u8(0x7F79)
 		if c == 1 then value = 'Continue, 2 of 2. Press Start.'
