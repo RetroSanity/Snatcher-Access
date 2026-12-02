@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.32
+-- Snatcher Access, version 0.33
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.32', frame = 0, hooks = {}}
+local A = {version = '0.33', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -519,7 +519,7 @@ local function menu_index(items)
 end
 
 local function menus()
-	local active = u8(0x788D) == 1
+	local active = u8(0x788D) == 1 and not A.keyboardActive
 	if not active then
 		if prev.menuActive then menuKey = nil end
 		prev.menuActive = false
@@ -967,9 +967,97 @@ local function keyboard()
 end
 
 -- Main loop ----------------------------------------------------------------------------
+
+-- Name keyboard (Jordan's ID file) -------------------------------------------------------
+-- The highlighted key is drawn with sprites using tile 0x184 (the first one of size 5 is the
+-- cursor itself). Its height gives the row (0x120, 0x130, 0x140) and its X position the key:
+-- letters are 16 pixels apart from 0x96, and the bottom row has - . ' delete space OK.
+local KB_ROWS = {[0x120] = 'ABCDEFGHIJKLM', [0x130] = 'NOPQRSTUVWXYZ'}
+local kb = {index = nil, scanAt = 0, key = nil, name = '', active = false}
+local function vu16(a) return memory.read_u16_be(a, 'VRAM') end
+local function kb_entry_ok(e)
+	local a = 0xFE00 + e * 8
+	return (vu16(a + 4) % 0x800) == 0x184 and memory.read_u8(a + 2, 'VRAM') == 0x05
+end
+local function kb_find()
+	for e = 0, 63 do   -- the sprite table at 0xFE00 runs to the end of VRAM
+		if kb_entry_ok(e) then return e end
+	end
+	return nil
+end
+local function kb_key()
+	if not vramOK then return nil end
+	if not (kb.index and kb_entry_ok(kb.index)) then
+		kb.index = nil
+		-- The cursor sprite moves around the sprite table, so while the keyboard is up it is
+		-- looked for again straight away; otherwise only every 20 frames.
+		if not kb.active and A.frame < kb.scanAt then return nil end
+		kb.scanAt = A.frame + 20
+		kb.index = kb_find()
+		if not kb.index then return nil end
+	end
+	local a = 0xFE00 + kb.index * 8
+	local y, x = vu16(a) % 0x400, vu16(a + 6) % 0x200
+	local row = KB_ROWS[y]
+	if row then
+		local col = math.floor((x - 0x96 + 8) / 16)
+		if col >= 0 and col < 13 then return row:sub(col + 1, col + 1) end
+		return nil
+	elseif y == 0x140 then
+		if x < 0x9E then return '-'
+		elseif x < 0xAE then return '.'
+		elseif x < 0xBE then return "'"
+		elseif x < 0xF6 then return 'delete'
+		elseif x < 0x12A then return 'space'
+		else return 'OK' end
+	end
+	return nil
+end
+local KEY_NAMES = {['-'] = 'dash', ['.'] = 'full stop', ["'"] = 'apostrophe', delete = 'delete', space = 'space', OK = 'OK, search'}
+local function key_name(k) return KEY_NAMES[k] or k end
+local function name_entry()
+	-- Not during a shooting scene or on the videophone keypad, which have their own cursors.
+	local k = nil
+	if u8(0x78E9) == 0 and not (u8(0x9719) == 10 and u8(0x97F1) == 6) then k = kb_key() end
+	if not k then
+		if kb.active and A.frame - (kb.seen or 0) > 40 then kb.active = false; kb.key = nil end
+		if kb.active then A.keyboardActive = true end
+		return
+	end
+	kb.seen = A.frame
+	A.keyboardActive = true
+	local sel = BTN[0xF0][u8(0x78BA) + 1] or 'C'
+	if not kb.active then
+		kb.active, kb.name, kb.key = true, '', k
+		say('Name keyboard. Up and down change rows, left and right move along them. Press ' .. sel .. ' to type the highlighted key, then choose OK. ' .. key_name(k))
+		return
+	end
+	if k ~= kb.key then
+		kb.key = k
+		say(key_name(k))
+	end
+	-- Keep a copy of what has been typed, from the select button presses.
+	local ok, pad = pcall(joypad.getimmediate)
+	local down = ok and type(pad) == 'table' and pad['P1 ' .. sel] and true or false
+	if down and not kb.selDown then
+		if k == 'delete' then
+			kb.name = kb.name:sub(1, -2)
+			say('Deleted. ' .. (kb.name == '' and 'Name is empty.' or ('Name: ' .. kb.name)))
+		elseif k == 'OK' then
+			say(kb.name == '' and 'Searching.' or ('Searching for ' .. kb.name .. '.'))
+		elseif #kb.name < 15 then
+			kb.name = kb.name .. (k == 'space' and ' ' or k)
+			say(key_name(k) .. ' typed. Name: ' .. kb.name)
+		end
+	end
+	kb.selDown = down
+end
+
 function A.tick()
 	A.frame = A.frame + 1
 	A.screenValue = nil
+	A.keyboardActive = false
+	name_entry()
 	system_screens()
 	phone()
 	captions()

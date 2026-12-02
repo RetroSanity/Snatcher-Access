@@ -1,4 +1,4 @@
-SNATCHER ACCESS, version 0.32
+SNATCHER ACCESS, version 0.33
 A screen reader mod for Snatcher (USA, Sega CD), played in the BizHawk emulator.
 It reads the game aloud so blind players can play it from start to finish.
 
@@ -88,6 +88,18 @@ VIDEOPHONE
 Use Metal Gear, Videophone, Call. Arrows move between keys and each key is
 spoken. C types a key and reads back the number so far. B deletes a digit.
 The call goes through as soon as you type a number the game knows.
+
+JORDAN NAME KEYBOARD
+When Jordan's ID file asks for a name, each key is spoken as you move: the
+letters A to M on the top row, N to Z on the second, and dash, full stop,
+apostrophe, delete, space and OK on the bottom row. The select button (C
+with the standard controls) types the key and reads back the name so far.
+Choose OK to search.
+
+LONG MENUS
+Menus with more choices than fit on screen, like Jordan's fact file, turn
+pages as you scroll. Each choice is still read with its place in the whole
+list, for example "Politics, 7 of 8".
 
 AUTOMATIC UPDATES
 Each time the script starts, it checks GitHub for a newer published release

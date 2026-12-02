@@ -80,6 +80,14 @@ The Junker HQ shooting range uses the same nine spots, so practise there.
 
 Choose Use Metal Gear, Videophone, Call. The arrows move between keys and each key is spoken. C types a key and reads back the number so far. B deletes a digit. The call goes through as soon as you type a number the game knows.
 
+## Jordan's name keyboard
+
+When Jordan's ID file asks for a name, each key is spoken as you move: A to M on the top row, N to Z on the second, and dash, full stop, apostrophe, delete, space and OK on the bottom row. The select button (C with the standard controls) types the key and reads back the name so far. Choose OK to search.
+
+## Long menus
+
+Menus with more choices than fit on screen, like Jordan's fact file, turn pages as you scroll. Each choice is still read with its place in the whole list, for example "Politics, 7 of 8".
+
 ## Automatic updates
 
 Each time the script starts, it checks this repository for a newer published release. If there is one, it says "Downloading Snatcher Access" and the version, downloads the new files listed in that release's `manifest.txt`, checks their sizes, replaces the old files and restarts itself. Only published releases are installed. If you are offline or anything goes wrong, nothing is changed. To turn updates off, put an empty file called `no-update.txt` next to `snatcher-access.lua`.
