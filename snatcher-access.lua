@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.29
+-- Snatcher Access, version 0.30
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.29', frame = 0, hooks = {}}
+local A = {version = '0.30', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -714,11 +714,14 @@ local dbg = nil
 -- Directions that point the blaster at each grid cell (nothing held means the center).
 local AIM = {[0] = {Up = true, Left = true}, {Up = true}, {Up = true, Right = true}, {Left = true}, {},
 	{Right = true}, {Down = true, Left = true}, {Down = true}, {Down = true, Right = true}}
+-- BizHawk reports the directions aim assist pressed on the last frame as if they were held,
+-- so only a direction aim assist did not press counts as the player aiming.
+local aimHeld = {}
 local function player_aiming()
 	local ok, pad = pcall(joypad.getimmediate)
 	if not ok or type(pad) ~= 'table' then return false end
 	for _, d in ipairs({'Up', 'Down', 'Left', 'Right'}) do
-		if pad['P1 ' .. d] or pad[d] then return true end
+		if (pad['P1 ' .. d] or pad[d]) and not aimHeld[d] then return true end
 	end
 	return false
 end
@@ -729,7 +732,7 @@ local function press(buttons)
 end
 
 local function aim_assist(phase)
-	if not A.aim or phase ~= 2 then return end
+	if not A.aim or phase ~= 2 then aimHeld = {}; return end
 	-- Draw the blaster once at the start of each scene (whichever button Options gives "draw").
 	if u8(0x80E1) == 0 and (shot.drawTries or 0) < 3 and A.frame >= (shot.drawAt or 0) then
 		local letter = BTN[0xEC][u16(0x78BA) + 1] or 'A'
@@ -738,7 +741,7 @@ local function aim_assist(phase)
 		shot.drawAt = A.frame + 20
 		return
 	end
-	if player_aiming() then return end     -- your own D pad always wins
+	if player_aiming() then aimHeld = {}; return end     -- your own D pad always wins
 	local best, born = nil, nil
 	for c = 0, 8 do
 		local st = shot.cells[c] or 0
@@ -748,6 +751,9 @@ local function aim_assist(phase)
 	if best then
 		local dir = AIM[best]
 		press({Up = dir.Up or false, Down = dir.Down or false, Left = dir.Left or false, Right = dir.Right or false})
+		aimHeld = {Up = dir.Up, Down = dir.Down, Left = dir.Left, Right = dir.Right}
+	else
+		aimHeld = {}
 	end
 end
 
