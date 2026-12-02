@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.28
+-- Snatcher Access, version 0.29
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.28', frame = 0, hooks = {}}
+local A = {version = '0.29', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -627,6 +627,8 @@ end
 -- Words drawn as pictures (opening titles, credits, place names). Each is recognised by a
 -- fingerprint of the tiles on screen; only exact matches are spoken.
 local CAPTIONS = {
+	-- Shown when the chosen backup memory is not set up (formatted), so the game cannot save.
+	[3446929719] = 'Return to control screen, initialize at option screen. Press Start button. The backup memory is not set up, so the game cannot save. See the Read Me to fix it.',
 	[278137101] = 'This story is dedicated to all those cyberpunks who fight against injustice and corruption every day of their lives.',
 	[4160089066] = 'Moscow, June 6, 1996.',
 	[2820040163] = '50 years later.',

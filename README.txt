@@ -1,4 +1,4 @@
-SNATCHER ACCESS, version 0.28
+SNATCHER ACCESS, version 0.29
 A screen reader mod for Snatcher (USA, Sega CD), played in the BizHawk emulator.
 It reads the game aloud so blind players can play it from start to finish.
 
@@ -27,6 +27,13 @@ JAWS, Narrator and other screen readers, or a Windows voice if no screen
 reader is running. If Prism cannot start, it uses BizHawk's own speech if
 your BizHawk has it, and otherwise the Windows voice.
 Everything said is also written to snatcher-speech.log next to the script.
+
+IF THE GAME SAYS "RETURN TO CONTROL SCREEN, INITIALIZE AT OPTION SCREEN"
+This means the backup memory BizHawk keeps for Snatcher is empty and not set
+up, so the game cannot save. Any Snatcher saves in it are already gone. To fix
+it, open BizHawk's File menu and choose Close ROM. Then delete the file
+"Snatcher (USA).SaveRAM" in BizHawk's Genesis\SaveRAM folder, and open the
+game again. BizHawk makes new backup memory that is already set up.
 
 IF YOU HEAR NO SPEECH
 Every time the script starts, it writes snatcher-debug.log next to

@@ -26,6 +26,10 @@ Get the latest zip from the [Releases page](../../releases/latest).
 
 The mod speaks through [Prism](https://github.com/ethindp/prism) (`prism.dll`, included), which works with NVDA, JAWS, Narrator and other screen readers, or a Windows voice if no screen reader is running. If Prism cannot start, the mod uses BizHawk's own speech if your BizHawk has it (`speech.say`), and otherwise the Windows voice. Everything said is also written to `snatcher-speech.log` next to the script.
 
+### "Return to control screen, initialize at option screen"
+
+The game shows this when the backup memory BizHawk keeps for Snatcher is empty and not set up, so it cannot save (any saves in it are already gone). Choose **File > Close ROM** in BizHawk, delete `Snatcher (USA).SaveRAM` from BizHawk's `Genesis\SaveRAM` folder, and open the game again. BizHawk creates new backup memory that is already set up.
+
 ### No speech?
 
 Every time the script starts, it writes `snatcher-debug.log` next to `snatcher-access.lua`. It records which voice the mod found (Prism, BizHawk speech or the Windows voice) and why any of them failed. Please attach `snatcher-debug.log` and `snatcher-speech.log` when you report a problem.
