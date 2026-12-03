@@ -1,4 +1,4 @@
-SNATCHER ACCESS, version 0.33
+SNATCHER ACCESS, version 0.34
 A screen reader mod for Snatcher (USA, Sega CD), played in the BizHawk emulator.
 It reads the game aloud so blind players can play it from start to finish.
 
@@ -109,16 +109,38 @@ and restarts itself. If you are offline or anything goes wrong, nothing is
 changed and the game carries on. To turn updates off, put an empty file
 called no-update.txt next to snatcher-access.lua.
 
-KEYBOARD KEYS
-R: repeat the last thing said.
-T: read the current message again.
+MOD SETTINGS
+Mod settings is an extra choice at the end of the Metal Gear menu (Use Metal
+Gear) and of the title screen menu: press Down on the last choice to reach
+it, then the select button (C with the standard controls) to open it. O on
+the keyboard, or Back on an Xbox controller, opens it anywhere except during
+a shooting scene. Up and down move, left and right change a setting, the
+select button chooses, and the cancel button (B) or Escape goes back. While
+it is open the game ignores your buttons.
+- Audio settings: the volume of the enemy beeps, the civilian warning sound,
+  and the hit and kill sounds, in steps of 10 percent. Each change plays the
+  sound.
+- Controls: change the keyboard key or controller button for each mod
+  action. Choose an action and press the new key or button; left clears it.
+  Keys and buttons the game uses are refused. Reset all controls puts the
+  defaults back.
+- Aim assist, target speech and target sounds on or off.
+Settings are saved in snatcher-settings.txt next to the script.
+
+MOD KEYS AND BUTTONS
+These are the defaults; change them in Mod settings, Controls.
+R, or left bumper: repeat the last thing said.
+T, or the Xbox B button: read the current message again.
 M: read the whole menu or the current choice on special screens.
-L: life and targets in a shooting scene.
+L, or right bumper: life and targets in a shooting scene.
 V: spoken target positions on or off.
 B: target sounds on or off.
 G: aim assist on or off.
 Control: stop speech.
-K: help.
+K: help, which lists your current keys.
+O, or Back: open Mod settings.
+The Xbox buttons listed are ones BizHawk gives to Genesis buttons that
+Snatcher does not use, so they do not affect the game.
 
 KNOWN LIMITS
 Picture captions later in the game, after the opening, are not read yet.

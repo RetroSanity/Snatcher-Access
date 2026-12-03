@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.33
+-- Snatcher Access, version 0.34
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.33', frame = 0, hooks = {}}
+local A = {version = '0.34', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -340,6 +340,44 @@ end
 A.beeps = true      -- positional target sounds
 A.voice = true      -- spoken target positions
 A.aim = true        -- aim assist: draw the blaster and point it at the oldest enemy
+A.vol = {enemy = 100, civilian = 100, effects = 100}   -- mod sound volumes, in percent
+
+-- Settings ------------------------------------------------------------------------------
+-- Mod settings are kept in snatcher-settings.txt next to the script, one "name=value" a line.
+local SETTINGS_FILE = folder .. 'snatcher-settings.txt'
+local settings = {}
+local function load_settings()
+	local f = io.open(SETTINGS_FILE, 'r')
+	if not f then return end
+	for line in f:lines() do
+		local k, v = line:match('^%s*([%w_%.]+)%s*=%s*(.-)%s*$')
+		if k then settings[k] = v end
+	end
+	f:close()
+end
+local function save_settings()
+	settings.aim = A.aim and 'on' or 'off'
+	settings.voice = A.voice and 'on' or 'off'
+	settings.beeps = A.beeps and 'on' or 'off'
+	for k, v in pairs(A.vol) do settings['volume.' .. k] = tostring(v) end
+	local keys = {}
+	for k in pairs(settings) do keys[#keys + 1] = k end
+	table.sort(keys)
+	local f = io.open(SETTINGS_FILE, 'w')
+	if not f then note('Could not save ' .. SETTINGS_FILE); return end
+	f:write('# Snatcher Access settings. Change them in game from Mod Settings.\n')
+	for _, k in ipairs(keys) do f:write(k, '=', settings[k], '\n') end
+	f:close()
+end
+load_settings()
+if settings.aim then A.aim = settings.aim ~= 'off' end
+if settings.voice then A.voice = settings.voice ~= 'off' end
+if settings.beeps then A.beeps = settings.beeps ~= 'off' end
+for k in pairs(A.vol) do
+	local v = tonumber(settings['volume.' .. k] or '')
+	if v then A.vol[k] = math.max(0, math.min(100, math.floor(v / 10 + 0.5) * 10)) end
+end
+
 -- Sounds live next to the script, or in D:\Games\Pokemon\Snatcher Access\sounds when the
 -- script is run from another folder (such as the Lua folder).
 local function find_sounds()
@@ -351,36 +389,80 @@ local function find_sounds()
 	return folder .. 'sounds\\'
 end
 local SOUNDS = find_sounds()
-local audioOK, audio = pcall(function()
-	if not luanet then return nil end
-	luanet.load_assembly('System')
-	local SoundPlayer = luanet.import_type('System.Media.SoundPlayer')
-	local t = {}
-	for _, kind in ipairs({'enemy', 'civilian'}) do
-		t[kind] = {}
-		for cell = 0, 8 do
-			local p = SoundPlayer(SOUNDS .. kind .. cell .. '.wav')
-			p:Load(); t[kind][cell] = p
+local CACHE = folder .. 'snatcher-sound-cache\\'
+
+-- SoundPlayer has no volume control, so a quieter copy of a sound is written to the cache
+-- folder with its 16-bit samples scaled down.
+local function scaled_copy(name, vol)
+	if vol >= 100 then return SOUNDS .. name end
+	local out = CACHE .. name:gsub('%.wav$', '') .. '-' .. vol .. '.wav'
+	local f = io.open(out, 'rb')
+	if f then f:close(); return out end
+	local src = io.open(SOUNDS .. name, 'rb')
+	if not src then return SOUNDS .. name end
+	local data = src:read('a'); src:close()
+	local pos = 13   -- after "RIFF", size, "WAVE"
+	while pos + 8 <= #data do
+		local id, size = data:sub(pos, pos + 3), string.unpack('<I4', data, pos + 4)
+		if id == 'data' then
+			local first, last = pos + 8, math.min(pos + 7 + size, #data)
+			local parts, k = {}, vol / 100
+			for i = first, last - 1, 2 do
+				local v = string.unpack('<i2', data, i)
+				parts[#parts + 1] = string.pack('<i2', math.floor(v * k + 0.5))
+			end
+			pcall(function()
+				luanet.load_assembly('mscorlib')
+				luanet.import_type('System.IO.Directory').CreateDirectory(CACHE)
+			end)
+			local o = io.open(out, 'wb')
+			if not o then return SOUNDS .. name end
+			o:write(data:sub(1, first - 1), table.concat(parts), data:sub(last + 1))
+			o:close()
+			return out
 		end
+		pos = pos + 8 + size + (size % 2)
 	end
-	local hit = SoundPlayer(SOUNDS .. 'hit.wav'); hit:Load(); t.hit = hit
-	local okKill, kill = pcall(function() local k = SoundPlayer(SOUNDS .. 'kill.wav'); k:Load(); return k end)
-	if okKill then t.kill = kill end
-	return {
-		play = function(kind, cell) local p = t[kind] and t[kind][cell]; if p then p:Play() end end,
-		hit = function() t.hit:Play() end,
-		kill = function() if t.kill then t.kill:Play() end end,
-		close = function()
-			for _, kind in ipairs({'enemy', 'civilian'}) do for c = 0, 8 do pcall(function() t[kind][c]:Dispose() end) end end
-			pcall(function() t.hit:Dispose() end)
-			pcall(function() if t.kill then t.kill:Dispose() end end)
-		end,
-	}
-end)
-if not audioOK or not audio then
-	note('Target sounds unavailable: ' .. tostring(audio))
-	audio = nil
+	return SOUNDS .. name
 end
+
+local audio = nil
+local function build_audio()
+	if audio then pcall(audio.close); audio = nil end
+	local ok, built = pcall(function()
+		if not luanet then return nil end
+		luanet.load_assembly('System')
+		local SoundPlayer = luanet.import_type('System.Media.SoundPlayer')
+		local function load(name, vol)
+			if vol <= 0 then return nil end
+			local p = SoundPlayer(scaled_copy(name, vol))
+			p:Load()
+			return p
+		end
+		local t = {enemy = {}, civilian = {}}
+		for cell = 0, 8 do
+			t.enemy[cell] = load('enemy' .. cell .. '.wav', A.vol.enemy)
+			t.civilian[cell] = load('civilian' .. cell .. '.wav', A.vol.civilian)
+		end
+		t.hit = load('hit.wav', A.vol.effects)
+		local okKill, kill = pcall(load, 'kill.wav', A.vol.effects)
+		if okKill then t.kill = kill end
+		local function each(fn)
+			for _, kind in ipairs({'enemy', 'civilian'}) do for c = 0, 8 do if t[kind][c] then fn(t[kind][c]) end end end
+			if t.hit then fn(t.hit) end
+			if t.kill then fn(t.kill) end
+		end
+		return {
+			play = function(kind, cell) local p = t[kind] and t[kind][cell]; if p then p:Play() end end,
+			hit = function() if t.hit then t.hit:Play() end end,
+			kill = function() if t.kill then t.kill:Play() end end,
+			close = function() each(function(p) pcall(function() p:Dispose() end) end) end,
+		}
+	end)
+	if ok and built then audio = built
+	else note('Target sounds unavailable: ' .. tostring(built)) end
+end
+build_audio()
 
 -- Text ---------------------------------------------------------------------------------
 local BANK = 0x1E000
@@ -468,20 +550,32 @@ end
 
 local function dialogue()
 	local st = u8(0x9740)
-	if st == 2 and prev.st ~= 2 then
-		local pos, start = u16(0x9746), u16(0x97D0)
+	local start = u16(0x97D0)
+	-- A new message normally opens a new box (0x9740 becomes 2). Some, like Jordan's
+	-- instruction screens, follow on in the same box with only the message start changing,
+	-- so either one marks a message to read once the printer is at its start.
+	if st == 2 and prev.st ~= 2 then prev.waiting = true end
+	if st == 2 and prev.start and start ~= prev.start then prev.waiting = true end
+	if st ~= 2 then prev.waiting = false end
+	if prev.waiting and st == 2 then
+		local pos = u16(0x9746)
 		-- The first box of a message speaks the whole message; later boxes of the same
 		-- message are already spoken.
 		if pos == start then
+			prev.waiting = false
 			local t = read_message()
 			if t ~= '' then
 				last_message = t
 				say(t)
 				msgFrame = A.frame
 			end
+		elseif prev.st ~= 2 or start ~= prev.start then
+			-- Opened part way through a message: that box is not a new message.
+			if prev.st ~= 2 then prev.waiting = false end
 		end
 	end
 	prev.st = st
+	prev.start = start
 end
 
 -- Long menus (like Jordan's fact file) scroll in pages, and 0x9710 is the cursor's row on the
@@ -527,10 +621,16 @@ local function menus()
 	end
 	local items = menu_items(not prev.menuActive)
 	if not items then prev.menuActive = true; return end
+	-- Jordan's name keyboard leaves an index of name groups (Abcde, Fghi...) flagged as a menu.
+	if items[1] == 'Abcde' then prev.menuActive = true; return end
 	local key = table.concat(items, '|')
 	local cur = menu_index(items)
 	if not cur then prev.menuActive = true; return end
-	local line = items[cur + 1] .. ', ' .. (cur + 1) .. ' of ' .. #items
+	-- The Metal Gear menu has Mod settings added after its last item.
+	local total = #items
+	for _, it in ipairs(items) do if it == 'Videophone' then total = total + 1 end end
+	local line = items[cur + 1] .. ', ' .. (cur + 1) .. ' of ' .. total
+	if A.modMenuOpen then prev.menuActive = true; return end
 	-- When a paged menu turns the page, the cursor, page number and highlighted text change on
 	-- different frames, so a paged menu's choice is only read once it has held for a few frames.
 	if u8(0x9715) >= 1 then
@@ -601,16 +701,18 @@ local function system_screens()
 		-- Only the lowest bit is the cursor; the game can keep other flags in the rest of the byte.
 		value = (u8(0xCDAC) % 2 == 1) and 'CD backup RAM cart, 2 of 2' or 'Internal backup RAM, 1 of 2'
 	elseif screen == 'title' then
+		-- Mod settings is added after the last choice.
 		local c = u8(0x7F79)
-		if c == 1 then value = 'Continue, 2 of 2. Press Start.'
-		elseif c == 3 then value = 'New game, 1 of 2. Press Start.'
-		else value = 'New game. Press Start.' end
+		if c == 1 then value = 'Continue, 2 of 3. Press Start.'
+		elseif c == 3 then value = 'New game, 1 of 3. Press Start.'
+		else value = 'New game, 1 of 2. Press Start.' end
 	elseif screen == 'files' then
 		local c = u8(0x78B7)
 		if c <= 3 then value = file_line(c) end
 	elseif screen == 'options' then
 		value = option_line(u8(0x28AD9))
 	end
+	if A.modMenuOpen then return end
 	if value and value ~= prev.screenValue then
 		say(value, prev.screenValue ~= nil)
 	end
@@ -918,52 +1020,424 @@ function A.targets()
 	return s .. table.concat(list, ', ') .. '.'
 end
 
--- Keyboard -----------------------------------------------------------------------------
-local oldKeys = {}
-local HELP = 'Snatcher access keys. R repeats the last thing said. T reads the current message again. ' ..
-	'M reads the whole menu. L says your life and the targets showing in a shooting scene. ' ..
-	'V turns target speech on or off. B turns target sounds on or off. G turns aim assist on or off. ' ..
-	'Control stops speech. K repeats this help.'
+-- Controls ------------------------------------------------------------------------------
+-- BizHawk's own button settings say which keyboard keys and controller buttons are the Genesis
+-- pad. They are read from config.ini so the mod menu follows them; these are BizHawk's defaults.
+local PAD = {
+	Up = {'Up', 'X1 DpadUp', 'X1 LStickUp', 'J1 POV1U'}, Down = {'Down', 'X1 DpadDown', 'X1 LStickDown', 'J1 POV1D'},
+	Left = {'Left', 'X1 DpadLeft', 'X1 LStickLeft', 'J1 POV1L'}, Right = {'Right', 'X1 DpadRight', 'X1 LStickRight', 'J1 POV1R'},
+	A = {'Z', 'X1 X', 'J1 B1'}, B = {'X', 'X1 A', 'J1 B2'}, C = {'C', 'X1 Y', 'J1 B4'}, Start = {'Enter', 'X1 Start', 'J1 B10'},
+	X = {'A', 'X1 B', 'J1 B3'}, Y = {'S', 'X1 LeftShoulder', 'J1 B5'}, Z = {'D', 'X1 RightShoulder', 'J1 B6'}, Mode = {'E', 'X1 Back', 'J1 B9'},
+}
+pcall(function()
+	luanet.load_assembly('mscorlib')
+	local base = tostring(luanet.import_type('System.AppDomain').CurrentDomain.BaseDirectory)
+	local f = io.open(base .. 'config.ini', 'r')
+	if not f then return end
+	local text = f:read('a'); f:close()
+	local at = text:find('"GPGX Genesis Controller": {%s*"P1')
+	if not at then return end
+	local block = text:sub(at, (text:find('}', at, true) or #text))
+	local found = 0
+	for btn, list in block:gmatch('"P1 (%w+)": "(.-)"') do
+		if PAD[btn] then
+			local names = {}
+			for n in list:gmatch('[^,]+') do names[#names + 1] = n:match('^%s*(.-)%s*$') end
+			PAD[btn] = names
+			found = found + 1
+		end
+	end
+	note('Read ' .. found .. ' Genesis pad buttons from BizHawk settings')
+end)
+-- Inputs the game itself uses; mod controls may not be put on these.
+local GAME_USED = {}
+for _, b in ipairs({'Up', 'Down', 'Left', 'Right', 'A', 'B', 'C', 'Start'}) do
+	for _, n in ipairs(PAD[b]) do GAME_USED[n] = b end
+end
 
-local function keyboard()
-	local keys = input.get()
-	local function pressed(k) return keys[k] and not oldKeys[k] end
+local ACTIONS = {
+	{id = 'repeat', name = 'Repeat last speech', key = 'R', pad = 'X1 LeftShoulder'},
+	{id = 'reread', name = 'Read the current message again', key = 'T', pad = 'X1 B'},
+	{id = 'menu', name = 'Read the whole menu', key = 'M', pad = 'none'},
+	{id = 'life', name = 'Life and targets', key = 'L', pad = 'X1 RightShoulder'},
+	{id = 'voice', name = 'Target speech on or off', key = 'V', pad = 'none'},
+	{id = 'beeps', name = 'Target sounds on or off', key = 'B', pad = 'none'},
+	{id = 'aim', name = 'Aim assist on or off', key = 'G', pad = 'none'},
+	{id = 'stop', name = 'Stop speech', key = 'Ctrl', pad = 'none'},
+	{id = 'help', name = 'Help', key = 'K', pad = 'none'},
+	{id = 'settings', name = 'Open mod settings', key = 'O', pad = 'X1 Back'},
+}
+local BIND = {key = {}, pad = {}}
+local function load_bindings()
+	for _, act in ipairs(ACTIONS) do
+		BIND.key[act.id] = settings['key.' .. act.id] or act.key
+		BIND.pad[act.id] = settings['pad.' .. act.id] or act.pad
+	end
+end
+load_bindings()
+-- Xbox controller buttons as BizHawk names them, in plain words.
+local XBOX_NAMES = {A = 'A button', B = 'B button', X = 'X button', Y = 'Y button', Start = 'Start', Back = 'Back',
+	LeftShoulder = 'left bumper', RightShoulder = 'right bumper', LeftTrigger = 'left trigger', RightTrigger = 'right trigger',
+	LeftThumb = 'left stick click', RightThumb = 'right stick click', DpadUp = 'D pad up', DpadDown = 'D pad down',
+	DpadLeft = 'D pad left', DpadRight = 'D pad right', Guide = 'Guide'}
+local function bind_name(kind, id)
+	local b = BIND[kind][id]
+	if not b or b == 'none' or b == '' then return 'not set' end
+	if kind == 'key' and b == 'Ctrl' then return 'Control' end
+	local x = b:match('^X%d+ (.+)$')
+	if x then return XBOX_NAMES[x] or x end
+	return (b:gsub('^J%d+ ', 'joystick '))
+end
+local function action_by_id(id) for _, a in ipairs(ACTIONS) do if a.id == id then return a end end end
+
+local function help_text()
+	local parts = {'Snatcher access keys.'}
+	for _, act in ipairs(ACTIONS) do
+		local k, pd = bind_name('key', act.id), bind_name('pad', act.id)
+		local where = {}
+		if k ~= 'not set' then where[#where + 1] = k end
+		if pd ~= 'not set' then where[#where + 1] = pd .. ' on the controller' end
+		if #where > 0 then parts[#parts + 1] = act.name .. ': ' .. table.concat(where, ' or ') .. '.' end
+	end
+	parts[#parts + 1] = 'Mod settings is also at the end of the Metal Gear menu and the title screen menu.'
+	return table.concat(parts, ' ')
+end
+
+-- Raw input from BizHawk: keyboard keys and controller buttons by name, before the mod's own
+-- button blocking, so the mod menu can be used while the game is kept from seeing the presses.
+local host, hostOld = {}, {}
+local function fresh(name) return host[name] and not hostOld[name] end
+local function pad_fresh(btn)
+	for _, n in ipairs(PAD[btn] or {}) do if fresh(n) then return true end end
+	return false
+end
+local function pad_held(btn)
+	for _, n in ipairs(PAD[btn] or {}) do if host[n] then return true end end
+	return false
+end
+local function select_button() return BTN[0xF0][u8(0x78BA) + 1] or 'C' end
+local function cancel_button() return BTN[0xEE][u8(0x78BA) + 1] or 'B' end
+
+local function do_action(id)
+	if id == 'repeat' then say(last_said)
+	elseif id == 'reread' then
+		if u8(0x9740) ~= 0 then last_message = read_message() end
+		say(last_message ~= '' and last_message or 'No message yet.')
+	elseif id == 'menu' then
+		if A.screenValue then say(A.screenValue)
+		elseif u8(0x788D) == 1 then
+			local items = menu_items()
+			local sel = items and menu_index(items)
+			if items then say('Menu: ' .. table.concat(items, ', ') .. '.' .. (sel and (' Selected: ' .. items[sel + 1] .. '.') or ''))
+			else say('No menu.') end
+		else say('No menu on screen.') end
+	elseif id == 'life' then say(A.targets())
+	elseif id == 'voice' then A.voice = not A.voice; save_settings(); say(A.voice and 'Target speech on.' or 'Target speech off.')
+	elseif id == 'beeps' then
+		A.beeps = not A.beeps; save_settings()
+		say(audio and (A.beeps and 'Target sounds on.' or 'Target sounds off.') or 'Target sounds are unavailable.')
+	elseif id == 'aim' then A.aim = not A.aim; save_settings(); say(A.aim and 'Aim assist on.' or 'Aim assist off.')
+	elseif id == 'stop' then stop_speech()
+	elseif id == 'help' then say(help_text())
+	elseif id == 'settings' then A.open_settings() end
+end
+
+local function controls()
 	-- BizHawk names modifiers differently between versions, so match by name.
-	local mod, ctrl, newctrl = false, false, false
-	for k, v in pairs(keys) do
-		if v and type(k) == 'string' then
+	local mod, newctrl = false, false
+	for k, v in pairs(host) do
+		if v and type(k) == 'string' and not k:find('^[XJ]%d+ ') then
 			local n = k:lower()
 			if n:find('ctrl') or n:find('control') then
-				ctrl = true
-				if not oldKeys[k] then newctrl = true end
+				mod = true
+				if not hostOld[k] then newctrl = true end
 			elseif n:find('alt') or n:find('shift') then mod = true end
 		end
 	end
-	if newctrl then stop_speech() end
-	if not (mod or ctrl) then
-		if pressed('R') then say(last_said)
-		elseif pressed('T') then
-			if u8(0x9740) ~= 0 then last_message = read_message() end
-			say(last_message ~= '' and last_message or 'No message yet.')
-		elseif pressed('M') then
-			if A.screenValue then say(A.screenValue)
-			elseif u8(0x788D) == 1 then
-				local items = menu_items()
-				local sel = items and menu_index(items)
-				if items then say('Menu: ' .. table.concat(items, ', ') .. '.' .. (sel and (' Selected: ' .. items[sel + 1] .. '.') or ''))
-				else say('No menu.') end
-			else say('No menu on screen.') end
-		elseif pressed('L') then say(A.targets())
-		elseif pressed('V') then A.voice = not A.voice; say(A.voice and 'Target speech on.' or 'Target speech off.')
-		elseif pressed('B') then
-			A.beeps = not A.beeps
-			say(audio and (A.beeps and 'Target sounds on.' or 'Target sounds off.') or 'Target sounds are unavailable.')
-		elseif pressed('G') then
-			A.aim = not A.aim
-			say(A.aim and 'Aim assist on.' or 'Aim assist off.')
-		elseif pressed('K') then say(HELP) end
+	for _, act in ipairs(ACTIONS) do
+		local k, pd = BIND.key[act.id], BIND.pad[act.id]
+		local hit = false
+		if k == 'Ctrl' then hit = newctrl
+		elseif k and k ~= 'none' and not mod and fresh(k) then hit = true end
+		if pd and pd ~= 'none' and fresh(pd) then hit = true end
+		if hit then do_action(act.id); return end
 	end
-	oldKeys = keys
+end
+
+-- Mod settings menu -----------------------------------------------------------------------
+-- While it is open (or "Mod settings" is highlighted in a game menu) every Genesis button is
+-- held off, so the game ignores the presses the mod menu uses.
+local ALL_OFF = {}
+for _, b in ipairs({'Up', 'Down', 'Left', 'Right', 'A', 'B', 'C', 'Start', 'X', 'Y', 'Z', 'Mode'}) do ALL_OFF['P1 ' .. b] = false end
+local ov = nil            -- the open mod menu: {stack = {{build = fn, cur = n}, ...}, capture = ...}
+local entry = nil         -- "Mod settings" highlighted at the end of a game menu: {kind, count}
+local inject = nil        -- {button, frames}: a press passed on to the game after leaving the entry
+local holdOff = false     -- keep buttons off after the mod menu closes until they are let go
+
+local function onoff(v) return v and 'on' or 'off' end
+local function percent(v) return v == 0 and 'off' or (v .. ' percent') end
+local VOL_PREVIEW = {enemy = function() audio.play('enemy', 4) end, civilian = function() audio.play('civilian', 4) end,
+	effects = function() audio.hit() end}
+
+local menu_main, menu_audio, menu_controls, menu_bindings
+local function volume_item(label, key)
+	local function change(d)
+		local v = math.max(0, math.min(100, A.vol[key] + d))
+		if v == A.vol[key] then say(label .. ', ' .. percent(v)); return end
+		A.vol[key] = v
+		save_settings()
+		build_audio()
+		say(label .. ', ' .. percent(v))
+		if audio and v > 0 then pcall(VOL_PREVIEW[key]) end
+	end
+	return {label = function() return label .. ', ' .. percent(A.vol[key]) .. '. Left and right change it' end,
+		left = function() change(-10) end, right = function() change(10) end,
+		select = function() if audio and A.vol[key] > 0 then pcall(VOL_PREVIEW[key]) end end}
+end
+local function toggle_item(label, field)
+	local function flip() A[field] = not A[field]; save_settings(); say(label .. ', ' .. onoff(A[field])) end
+	return {label = function() return label .. ', ' .. onoff(A[field]) end, select = flip, left = flip, right = flip}
+end
+local announce_level
+local function push(build, quiet)
+	ov.stack[#ov.stack + 1] = {build = build, cur = 1}
+	if not quiet then announce_level() end
+end
+local function back_item() return {label = function() return 'Back' end, select = function() A.menu_back() end} end
+
+function menu_main()
+	return 'Mod settings', {
+		{label = function() return 'Audio settings' end, select = function() push(menu_audio) end},
+		{label = function() return 'Controls' end, select = function() push(menu_controls) end},
+		toggle_item('Aim assist', 'aim'),
+		toggle_item('Target speech', 'voice'),
+		toggle_item('Target sounds', 'beeps'),
+		{label = function() return 'Close mod settings' end, select = function() A.close_settings() end},
+	}
+end
+function menu_audio()
+	return 'Audio settings', {
+		volume_item('Enemy beeps', 'enemy'),
+		volume_item('Civilian warning sound', 'civilian'),
+		volume_item('Hit and kill sounds', 'effects'),
+		back_item(),
+	}
+end
+function menu_controls()
+	return 'Controls', {
+		{label = function() return 'Keyboard keys' end, select = function() push(menu_bindings('key')) end},
+		{label = function() return 'Controller buttons' end, select = function() push(menu_bindings('pad')) end},
+		{label = function() return 'Reset all controls to defaults' end, select = function()
+			for _, act in ipairs(ACTIONS) do settings['key.' .. act.id] = nil; settings['pad.' .. act.id] = nil end
+			load_bindings(); save_settings(); say('Controls reset to defaults.')
+		end},
+		back_item(),
+	}
+end
+function menu_bindings(kind)
+	return function()
+		local items = {}
+		for _, act in ipairs(ACTIONS) do
+			items[#items + 1] = {
+				label = function() return act.name .. ', ' .. bind_name(kind, act.id) end,
+				select = function()
+					ov.capture = {kind = kind, id = act.id}
+					if kind == 'key' then
+						say('Press the new key for ' .. act.name .. '. Escape cancels.')
+					else
+						say('Press the new controller button for ' .. act.name .. '. Use a button the game does not use, ' ..
+							'like a shoulder button, Back, or a stick click. Escape or ' .. cancel_button() .. ' cancels.')
+					end
+				end,
+				left = function()
+					BIND[kind][act.id] = 'none'; settings[kind .. '.' .. act.id] = 'none'; save_settings()
+					say(act.name .. ' cleared.')
+				end,
+			}
+		end
+		items[#items + 1] = back_item()
+		return kind == 'key' and 'Keyboard keys. Choose an action and press its new key. Left clears it' or
+			'Controller buttons. Choose an action and press its new button. Left clears it', items
+	end
+end
+
+local function current_items()
+	local level = ov.stack[#ov.stack]
+	local title, items = level.build()
+	return level, title, items
+end
+local function item_line(level, items)
+	return items[level.cur].label() .. ', ' .. level.cur .. ' of ' .. #items
+end
+function announce_level()
+	local level, title, items = current_items()
+	if level.cur > #items then level.cur = #items end
+	say(title .. '. ' .. item_line(level, items))
+end
+function A.open_settings()
+	if u8(0x78E9) ~= 0 then say('Mod settings cannot open during a shooting scene.'); return end
+	if ov then return end
+	ov = {stack = {}}
+	push(menu_main)
+end
+function A.close_settings()
+	ov = nil
+	holdOff = true
+	if entry then say('Mod settings, ' .. entry.count .. ' of ' .. entry.count)
+	else say('Mod settings closed.') end
+end
+function A.menu_back()
+	if #ov.stack <= 1 then A.close_settings(); return end
+	ov.stack[#ov.stack] = nil
+	announce_level()
+end
+
+local function capture_input()
+	local c = ov.capture
+	if fresh('Escape') or (c.kind == 'pad' and pad_fresh(cancel_button())) then
+		ov.capture = nil; say('Cancelled. ' .. action_by_id(c.id).name .. ' stays ' .. bind_name(c.kind, c.id) .. '.'); return
+	end
+	for name, down in pairs(host) do
+		if down and not hostOld[name] and type(name) == 'string' then
+			local isPad = name:find('^[XJ]%d+ ') ~= nil
+			if (c.kind == 'pad') == isPad and not name:find('Mouse') then
+				if GAME_USED[name] then
+					local shown = name
+					if isPad then local x = name:match('^X%d+ (.+)$'); shown = x and (XBOX_NAMES[x] or x) or name end
+					say(shown .. ' is used by the game. Choose another, or press Escape to cancel.')
+					return
+				end
+				-- A key can only do one thing, so take it off any other action first.
+				for _, act in ipairs(ACTIONS) do
+					if act.id ~= c.id and BIND[c.kind][act.id] == name then
+						BIND[c.kind][act.id] = 'none'; settings[c.kind .. '.' .. act.id] = 'none'
+					end
+				end
+				BIND[c.kind][c.id] = name; settings[c.kind .. '.' .. c.id] = name
+				save_settings()
+				ov.capture = nil
+				say(action_by_id(c.id).name .. ' is now ' .. bind_name(c.kind, c.id) .. '.')
+				return
+			end
+		end
+	end
+end
+
+local function settings_menu_input()
+	if ov.capture then capture_input(); return end
+	-- Repeat and stop speech still work in the mod menu.
+	for _, id in ipairs({'repeat', 'stop'}) do
+		local k, pd = BIND.key[id], BIND.pad[id]
+		local hit = (pd and pd ~= 'none' and fresh(pd)) or (k and k ~= 'none' and k ~= 'Ctrl' and fresh(k))
+		if k == 'Ctrl' then
+			for name, down in pairs(host) do
+				if down and not hostOld[name] and type(name) == 'string' and name:lower():find('ctrl') then hit = true end
+			end
+		end
+		if hit then do_action(id); return end
+	end
+	local level, _, items = current_items()
+	local item = items[level.cur]
+	if pad_fresh('Up') then
+		level.cur = level.cur > 1 and level.cur - 1 or #items
+		say(item_line(level, items))
+	elseif pad_fresh('Down') then
+		level.cur = level.cur < #items and level.cur + 1 or 1
+		say(item_line(level, items))
+	elseif pad_fresh('Left') then
+		if item.left then item.left() end
+	elseif pad_fresh('Right') then
+		if item.right then item.right() end
+	elseif pad_fresh(select_button()) or pad_fresh('Start') then
+		if item.select then item.select() end
+	elseif pad_fresh(cancel_button()) or fresh('Escape') then
+		A.menu_back()
+	end
+end
+
+-- "Mod settings" as an extra choice after the last item of the Metal Gear menu and of the
+-- title screen menu. Down on the game's last item moves onto it instead of wrapping round.
+local function entry_context()
+	if A.keyboardActive or u8(0x78E9) ~= 0 then return nil end
+	if boot_module() and u8(0x7897) == 9 then
+		local c = u8(0x7F79)
+		local hasSave = c == 1 or c == 3
+		return {kind = 'title', count = hasSave and 3 or 2, onLast = (not hasSave) or c == 1}
+	end
+	if u8(0x788D) == 1 then
+		local items = menu_items()
+		if items then
+			for _, it in ipairs(items) do
+				if it == 'Videophone' then
+					local cur = menu_index(items)
+					return {kind = 'metal gear', count = #items + 1, onLast = cur == #items - 1}
+				end
+			end
+		end
+	end
+	return nil
+end
+function A.mod_entry_count()
+	local ctx = entry_context()
+	return ctx and ctx.count or nil
+end
+
+local function mod_menu_tick()
+	host = input.get() or {}
+	local block = false
+	if ov then
+		settings_menu_input()
+		block = true
+	else
+		local ctx = entry_context()
+		if entry and (not ctx or ctx.kind ~= entry.kind) then entry = nil end
+		if entry then
+			block = true
+			if pad_fresh('Up') then
+				-- Back to the game's last item: read it again ('' makes the title screen say it at once).
+				entry = nil; holdOff = true
+				prev.cursor = nil; prev.screenValue = ''
+			elseif pad_fresh('Down') then
+				-- Wrap round to the game's first item, as the game itself would.
+				entry = nil; holdOff = true; inject = {button = 'P1 Down', frames = 2}
+				prev.cursor = nil; prev.screenValue = ''
+			elseif pad_fresh(select_button()) or pad_fresh('Start') then
+				A.open_settings()
+			elseif pad_fresh(cancel_button()) then
+				entry = nil; holdOff = true
+				if ctx.kind == 'metal gear' then inject = {button = 'P1 ' .. cancel_button(), frames = 2} end
+			end
+		elseif ctx and ctx.onLast and A.entryArmed then
+			-- A.entryArmed says the cursor was already on the last item on the frame before: the
+			-- game sees a press on the same frame the mod does, so Down from the item above
+			-- must not count as Down on the last item.
+			if pad_fresh('Down') then
+				entry = {kind = ctx.kind, count = ctx.count}
+				block = true
+				say('Mod settings, ' .. ctx.count .. ' of ' .. ctx.count .. '. Press ' .. select_button() .. ' to open.')
+			end
+		end
+		if not entry and ctx and ctx.onLast then
+			joypad.set({['P1 Down'] = false})   -- stop the game wrapping round to the top
+		end
+		if not block then controls() end
+	end
+	A.modMenuOpen = ov ~= nil or entry ~= nil
+	local armCtx = (not ov and not entry) and entry_context() or nil
+	A.armCount = (armCtx ~= nil and armCtx.onLast) and (A.armCount or 0) + 1 or 0
+	A.entryArmed = A.armCount >= 3
+	if holdOff then
+		local any = false
+		for b in pairs(PAD) do if pad_held(b) then any = true end end
+		if any then block = true else holdOff = false end
+	end
+	if block then joypad.set(ALL_OFF) end
+	if inject then
+		joypad.set({[inject.button] = true})
+		inject.frames = inject.frames - 1
+		if inject.frames <= 0 then inject = nil end
+	end
+	hostOld = host
 end
 
 -- Main loop ----------------------------------------------------------------------------
@@ -1034,17 +1508,21 @@ local function name_entry()
 	end
 	if k ~= kb.key then
 		kb.key = k
+		kb.paused = false
 		say(key_name(k))
 	end
 	-- Keep a copy of what has been typed, from the select button presses.
 	local ok, pad = pcall(joypad.getimmediate)
 	local down = ok and type(pad) == 'table' and pad['P1 ' .. sel] and true or false
-	if down and not kb.selDown then
+	if down and not kb.selDown and not kb.paused then
 		if k == 'delete' then
 			kb.name = kb.name:sub(1, -2)
 			say('Deleted. ' .. (kb.name == '' and 'Name is empty.' or ('Name: ' .. kb.name)))
 		elseif k == 'OK' then
 			say(kb.name == '' and 'Searching.' or ('Searching for ' .. kb.name .. '.'))
+			-- The same button then moves the result messages on, so nothing counts as typed
+			-- until the cursor moves again.
+			kb.name, kb.paused = '', true
 		elseif #kb.name < 15 then
 			kb.name = kb.name .. (k == 'space' and ' ' or k)
 			say(key_name(k) .. ' typed. Name: ' .. kb.name)
@@ -1058,13 +1536,13 @@ function A.tick()
 	A.screenValue = nil
 	A.keyboardActive = false
 	name_entry()
+	mod_menu_tick()
 	system_screens()
 	phone()
 	captions()
 	dialogue()
 	menus()
 	shooting()
-	keyboard()
 end
 
 function A.shutdown()
@@ -1080,7 +1558,7 @@ end
 A.hooks[#A.hooks + 1] = event.onloadstate(reset_state, 'Snatcher access state reset')
 A.hooks[#A.hooks + 1] = event.onexit(function() A.shutdown() end, 'Snatcher access cleanup')
 
-say('Snatcher access version ' .. A.version .. ' ready. Press K for help.')
+say('Snatcher access version ' .. A.version .. ' ready. Press ' .. bind_name('key', 'help') .. ' for help.')
 if SNATCHER_NO_LOOP then return A end
 while true do
 	local ok, err = pcall(A.tick)

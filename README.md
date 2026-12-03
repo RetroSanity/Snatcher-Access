@@ -92,19 +92,34 @@ Menus with more choices than fit on screen, like Jordan's fact file, turn pages 
 
 Each time the script starts, it checks this repository for a newer published release. If there is one, it says "Downloading Snatcher Access" and the version, downloads the new files listed in that release's `manifest.txt`, checks their sizes, replaces the old files and restarts itself. Only published releases are installed. If you are offline or anything goes wrong, nothing is changed. To turn updates off, put an empty file called `no-update.txt` next to `snatcher-access.lua`.
 
-## Keyboard keys
+## Mod settings
 
-| Key | What it does |
-| --- | --- |
-| R | Repeat the last thing said |
-| T | Read the current message again |
-| M | Read the whole menu, or the current choice on special screens |
-| L | Life and targets in a shooting scene |
-| V | Spoken target positions on or off |
-| B | Target sounds on or off |
-| G | Aim assist on or off |
-| Control | Stop speech |
-| K | Help |
+**Mod settings** is an extra choice at the end of the Metal Gear menu (Use Metal Gear) and of the title screen menu: press Down on the last choice to reach it, then the select button (C with the standard controls) to open it. **O** on the keyboard, or **Back** on an Xbox controller, opens it anywhere except during a shooting scene. Up and down move, left and right change a setting, the select button chooses, and the cancel button (B) or Escape goes back. While it is open the game ignores your buttons.
+
+- **Audio settings**: the volume of the enemy beeps, the civilian warning sound, and the hit and kill sounds, in steps of 10 percent. Each change plays the sound.
+- **Controls**: change the keyboard key or controller button for each mod action. Choose an action and press the new key or button; Left clears it. Keys and buttons the game uses are refused. **Reset all controls** puts the defaults back.
+- **Aim assist**, **target speech** and **target sounds** on or off.
+
+Settings are saved in `snatcher-settings.txt` next to the script.
+
+## Mod keys and buttons
+
+These are the defaults; change them in Mod settings, Controls.
+
+| Key | Xbox controller | What it does |
+| --- | --- | --- |
+| R | Left bumper | Repeat the last thing said |
+| T | B button | Read the current message again |
+| M | | Read the whole menu, or the current choice on special screens |
+| L | Right bumper | Life and targets in a shooting scene |
+| V | | Spoken target positions on or off |
+| B | | Target sounds on or off |
+| G | | Aim assist on or off |
+| Control | | Stop speech |
+| K | | Help, which lists your current keys |
+| O | Back | Open Mod settings |
+
+The Xbox buttons listed are ones BizHawk gives to Genesis buttons that Snatcher does not use (Y, Z, X and Mode), so they do not affect the game.
 
 ## Known limits
 
