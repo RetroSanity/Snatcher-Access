@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.35
+-- Snatcher Access, version 0.36
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.35', frame = 0, hooks = {}}
+local A = {version = '0.36', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -94,7 +94,7 @@ local function start_prism()
 	local code = [[
 using System; using System.Runtime.InteropServices; using System.Text;
 using System.Runtime.ExceptionServices; using System.Security;
-public class SnatcherPrism {
+public class SnatcherPrism2 {
 	const string D = @"DLLPATH";
 	[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryW(string path);
 	[DllImport(D, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr prism_init(IntPtr cfg);
@@ -102,8 +102,7 @@ public class SnatcherPrism {
 	[DllImport(D, CallingConvention = CallingConvention.Cdecl)] static extern int prism_backend_speak(IntPtr b, byte[] text, [MarshalAs(UnmanagedType.I1)] bool interrupt);
 	[DllImport(D, CallingConvention = CallingConvention.Cdecl)] static extern int prism_backend_stop(IntPtr b);
 	[DllImport(D, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr prism_backend_name(IntPtr b);
-	static IntPtr ctx, backend;
-	public string LastError = "";
+	static IntPtr ctx, backend;   // shared, so a restarted script finds the started speech again
 	static string Describe(Exception e) {
 		while (e.InnerException != null) e = e.InnerException;
 		return e.GetType().FullName + ": " + e.Message;
@@ -115,7 +114,7 @@ public class SnatcherPrism {
 			if (backend != IntPtr.Zero) return Name();
 			if (LoadLibraryW(D) == IntPtr.Zero) {
 				int err = Marshal.GetLastWin32Error();
-				return "!Windows could not load " + D + " (error " + err + ": " + new System.ComponentModel.Win32Exception(err).Message + ")";
+				return "!Windows could not load " + D + " (Windows error " + err + ")";
 			}
 			ctx = prism_init(IntPtr.Zero);
 			if (ctx == IntPtr.Zero) return "!prism_init returned nothing";
@@ -129,55 +128,130 @@ public class SnatcherPrism {
 		return n == IntPtr.Zero ? "speech" : Marshal.PtrToStringAnsi(n);
 	}
 	// 0 = spoken. Anything else is an error; LastError then says what happened.
+	static string lastError = "";
+	public string LastError { get { return lastError; } }
 	[HandleProcessCorruptedStateExceptions, SecurityCritical]
-	public int Speak(string text, bool interrupt) {
+	static int SpeakText(string text, bool interrupt) {
 		try {
-			if (backend == IntPtr.Zero) { LastError = "Prism is not started"; return -1; }
+			if (backend == IntPtr.Zero) { lastError = "Prism is not started"; return -1; }
 			byte[] utf8 = Encoding.UTF8.GetBytes((text ?? "") + "\0");
 			int r = prism_backend_speak(backend, utf8, interrupt);
-			if (r != 0) LastError = "prism_backend_speak returned error " + r;
+			if (r != 0) lastError = "prism_backend_speak returned error " + r;
 			return r;
-		} catch (Exception e) { LastError = Describe(e); return -2; }
+		} catch (Exception e) { lastError = Describe(e); return -2; }
+	}
+	[HandleProcessCorruptedStateExceptions, SecurityCritical]
+	static int StopNow() {
+		try { return backend == IntPtr.Zero ? -1 : prism_backend_stop(backend); }
+		catch (Exception e) { lastError = Describe(e); return -2; }
+	}
+	// With NVDA the text is handed to a background thread, so the game never waits while the
+	// screen reader is busy. A new interrupting message drops anything still waiting.
+	// These are shared, so a restarted script finds the same speech thread again.
+	static bool Async = false;
+	static readonly object gate = new object();
+	static readonly System.Collections.Generic.List<object[]> queue = new System.Collections.Generic.List<object[]>();
+	static System.Threading.Thread worker;
+	static volatile int failed = 0;
+	public string StartAsync() {
+		if (backend == IntPtr.Zero) return "not started";
+		if (worker != null) { Async = true; return "on a background thread"; }
+		if (Name().IndexOf("nvda", StringComparison.OrdinalIgnoreCase) < 0) return "kept on the game thread for " + Name();
+		worker = new System.Threading.Thread(Work);
+		worker.IsBackground = true;
+		worker.Name = "Snatcher speech";
+		worker.Start();
+		Async = true;
+		return "on a background thread";
+	}
+	static void Work() {
+		while (true) {
+			object[] job;
+			lock (gate) {
+				while (queue.Count == 0) System.Threading.Monitor.Wait(gate);
+				job = queue[0]; queue.RemoveAt(0);
+			}
+			int r = job[0] == null ? StopNow() : SpeakText((string)job[0], (bool)job[1]);
+			if (r != 0 && r != -1) failed = r;
+		}
+	}
+	static int Post(string text, bool interrupt) {
+		int f = failed;
+		if (f != 0) { failed = 0; return f; }
+		lock (gate) {
+			if (interrupt) queue.Clear();
+			queue.Add(new object[] { text, interrupt });
+			System.Threading.Monitor.Pulse(gate);
+		}
+		return 0;
 	}
 	// BizHawk's Lua bridge can fail to pass a string to a method it has called before, so the
 	// script puts the text in this field and then calls a method with no arguments.
 	public string Pending = "";
-	public int SpeakNow() { return Speak(Pending, true); }
-	public int SpeakQueued() { return Speak(Pending, false); }
-	[HandleProcessCorruptedStateExceptions, SecurityCritical]
+	public int SpeakNow() { return Async ? Post(Pending, true) : SpeakText(Pending, true); }
+	public int SpeakQueued() { return Async ? Post(Pending, false) : SpeakText(Pending, false); }
 	public int Stop() {
-		try { return backend == IntPtr.Zero ? -1 : prism_backend_stop(backend); }
-		catch (Exception e) { LastError = Describe(e); return -2; }
+		if (!Async) return StopNow();
+		lock (gate) { queue.Clear(); queue.Add(new object[] { null, false }); System.Threading.Monitor.Pulse(gate); }
+		return 0;
 	}
 }]]
 	code = code:gsub('DLLPATH', function() return dll end)
-	local Provider = luanet.import_type('Microsoft.CSharp.CSharpCodeProvider')
-	local Params = luanet.import_type('System.CodeDom.Compiler.CompilerParameters')
-	local Array = luanet.import_type('System.Array')
-	local TypeT = luanet.import_type('System.Type')
-	local StringT = TypeT.GetType('System.String')
-	local params = Params()
-	params.GenerateInMemory = true
-	params.GenerateExecutable = false
-	params.ReferencedAssemblies:Add('System.dll')
-	local sources = Array.CreateInstance(StringT, 1)
-	sources:SetValue(code, 0)
-	local result = Provider():CompileAssemblyFromSource(params, sources)
-	if result.Errors.HasErrors then
-		local msg = '?'
-		pcall(function() msg = tostring(result.Errors:get_Item(0)) end)
-		note('Prism: bridge did not compile: ' .. msg)
-		return nil
+	-- BizHawk's Lua bridge can refuse a string passed to an object's method that a script has
+	-- already called earlier in the same BizHawk session (a restarted script counts), so this
+	-- only passes strings to static methods and properties.
+	local Activator = luanet.import_type('System.Activator')
+	local function bridge_type(asm)
+		local found = nil
+		pcall(function()
+			local types = asm:GetTypes()
+			for i = 0, types.Length - 1 do
+				if tostring(types[i].Name) == 'SnatcherPrism2' then found = types[i] end
+			end
+		end)
+		return found
+	end
+	-- Started earlier in this BizHawk session: the compiled bridge is still loaded.
+	local btype = nil
+	pcall(function()
+		local AppDomain = luanet.import_type('System.AppDomain')
+		local list = AppDomain.CurrentDomain:GetAssemblies()
+		for i = 0, list.Length - 1 do
+			local asm = list[i]
+			local loc = 'x'
+			pcall(function() loc = tostring(asm.Location) end)
+			if loc == '' and not btype then btype = bridge_type(asm) end
+		end
+	end)
+	if not btype then
+		local Provider = luanet.import_type('Microsoft.CSharp.CSharpCodeProvider')
+		local Params = luanet.import_type('System.CodeDom.Compiler.CompilerParameters')
+		local Regex = luanet.import_type('System.Text.RegularExpressions.Regex')
+		local params = Params()
+		params.GenerateInMemory = true
+		params.GenerateExecutable = false
+		local sources = Regex.Split(code, '\\x01')   -- a one-item array holding the code
+		local result = Provider():CompileAssemblyFromSource(params, sources)
+		if result.Errors.HasErrors then
+			local msg = '?'
+			pcall(function() msg = tostring(result.Errors:get_Item(0)) end)
+			note('Prism: bridge did not compile: ' .. msg)
+			return nil
+		end
+		btype = bridge_type(result.CompiledAssembly)
 	end
 	-- Lua calls the bridge object's methods directly, so BizHawk converts the text and the
 	-- true/false itself instead of going through reflection.
-	local bridge = result.CompiledAssembly:CreateInstance('SnatcherPrism')
+	local bridge = btype and Activator.CreateInstance(btype)
 	if not bridge then note('Prism: the bridge could not be created'); return nil end
 	local okStart, name = pcall(function() return bridge:Start() end)
 	if not okStart then note('Prism: crashed while starting: ' .. explain(name)); return nil end
 	name = name and tostring(name)
 	if not name or name:sub(1, 1) == '!' then note('Prism: could not start: ' .. tostring(name and name:sub(2))); return nil end
+	local okAsync, how = pcall(function() return bridge:StartAsync() end)
+	note('Prism: speech ' .. (okAsync and tostring(how) or ('kept on the game thread (' .. explain(how) .. ')')))
 	return {
+		version = 2,
 		name = name,
 		say = function(text, interrupt)
 			local ok, r = pcall(function()
@@ -191,12 +265,16 @@ public class SnatcherPrism {
 		stop = function() bridge:Stop() end,
 	}
 end
-if SNATCHER_PRISM then
+if SNATCHER_PRISM and SNATCHER_PRISM.version == 2 then
 	prism = SNATCHER_PRISM   -- already started before an automatic update restarted the script
 else
 	local ok, p = pcall(start_prism)
 	if ok and p then prism = p; SNATCHER_PRISM = p; note('Prism: speaking through ' .. p.name)
-	elseif not ok then note('Prism: failed to start: ' .. tostring(p)) end
+	else
+		if not ok then note('Prism: failed to start: ' .. tostring(p)) end
+		-- An older version started speech earlier in this session: keep using it.
+		if SNATCHER_PRISM then prism = SNATCHER_PRISM; note('Prism: using the speech started earlier in this session') end
+	end
 end
 
 -- The Windows voice. BizHawk can only load System.Speech by its full name.
@@ -218,7 +296,8 @@ local failures = 0
 local function say(s, interrupt)
 	if not s or s == '' then return end
 	last_said = s
-	console.log(s)
+	-- Not copied to BizHawk's Lua console: it redraws all of its text for every line added, which
+	-- gets slower the longer you play. snatcher-speech.log keeps everything that was said.
 	if log then log:write(os.date('%H:%M:%S '), s, '\n'); log:flush() end
 	if prism then
 		local ok, spoke, why = pcall(prism.say, s, interrupt ~= false)
@@ -1477,11 +1556,12 @@ end
 local function mod_menu_tick()
 	host = input.get() or {}
 	local block = false
+	local ctx = nil
 	if ov then
 		settings_menu_input()
 		block = true
 	else
-		local ctx = entry_context()
+		ctx = entry_context()
 		if entry and (not ctx or ctx.kind ~= entry.kind) then entry = nil end
 		if entry then
 			block = true
@@ -1515,7 +1595,7 @@ local function mod_menu_tick()
 		if not block then controls() end
 	end
 	A.modMenuOpen = ov ~= nil or entry ~= nil
-	local armCtx = (not ov and not entry) and entry_context() or nil
+	local armCtx = (not ov and not entry) and ctx or nil
 	A.armCount = (armCtx ~= nil and armCtx.onLast) and (A.armCount or 0) + 1 or 0
 	A.entryArmed = A.armCount >= 3
 	if holdOff then
