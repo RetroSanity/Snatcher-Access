@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.34
+-- Snatcher Access, version 0.35
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.34', frame = 0, hooks = {}}
+local A = {version = '0.35', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -481,21 +481,71 @@ local function tidy(s)
 end
 
 -- Reads a message from the text bank. Returns plain text.
-local function text_at(off, maxlen)
+-- Reads text from the text bank. With toPageEnd it stops at a page break (F6), so a message
+-- spread over several pages can be read one page at a time.
+local function text_at(off, maxlen, toPageEnd)
 	local a = BANK + off
 	if a < BANK or a >= 0x7FFF0 then return '' end
 	local n = math.min(maxlen or 1200, 0x80000 - a)
 	local bytes = memory.read_bytes_as_array(a, n, D)
-	local cfg = u16(0x78BA)
+	local cfg = u8(0x78BA)
 	local out = {}
 	for i = 1, #bytes do
 		local b = bytes[i]
 		if b == 0xFF then break
+		elseif b == 0xF6 and toPageEnd then break
 		elseif b == 0xF2 or b == 0xF6 then out[#out + 1] = ' '
 		elseif BTN[b] then out[#out + 1] = (BTN[b][cfg + 1] or '?')
 		elseif b >= 0x20 and b < 0x7F then out[#out + 1] = string.char(b) end
 	end
 	return tidy(table.concat(out))
+end
+
+-- The pages of the message starting at off: a list of the offsets where each page begins.
+-- A page break (F6) always starts a page. On Jordan's monitor (0x9745 is 6) the game also
+-- shows 7 lines (the text has its own line breaks, F2, and a line holds up to 26 letters)
+-- and then waits for a button, so the lines are counted here to know where each page starts.
+local function message_pages(off)
+	local a = BANK + off
+	if a < BANK or a >= 0x7FFF0 then return {off} end
+	local bytes = memory.read_bytes_as_array(a, math.min(1200, 0x80000 - a), D)
+	local pages = {off}
+	local wrap = u8(0x9745) == 6 or A.jordanScreen
+	local W, L = 26, 7
+	local col, lines = 0, 1
+	local i, n = 1, #bytes
+	while i <= n do
+		local b = bytes[i]
+		if b == 0xFF then break end
+		if b == 0xF6 then
+			pages[#pages + 1] = off + i; col, lines = 0, 1; i = i + 1
+		elseif b == 0xF2 then
+			i = i + 1
+			if wrap then
+				col, lines = 0, lines + 1
+				if lines > L then pages[#pages + 1] = off + i - 1; lines = 1 end
+			end
+		elseif b == 0x20 or not wrap then
+			i = i + 1
+		else
+			-- One word: count its letters, then see whether it fits on the line.
+			local j, len = i, 0
+			while j <= n and bytes[j] ~= 0x20 and bytes[j] ~= 0xF2 and bytes[j] ~= 0xF6 and bytes[j] ~= 0xFF do
+				if bytes[j] >= 0x20 and bytes[j] < 0x7F then len = len + 1 end
+				j = j + 1
+			end
+			local need = col == 0 and len or col + 1 + len
+			if need > W and col > 0 then
+				lines = lines + 1
+				if lines > L then pages[#pages + 1] = off + i - 1; lines = 1 end
+				col = len
+			else
+				col = need
+			end
+			i = j
+		end
+	end
+	return pages
 end
 
 local function speaker()
@@ -548,31 +598,70 @@ local function read_message()
 	return t
 end
 
+-- One page of the current message, with "Page 2 of 3" when it has more than one page.
+-- Returns nil if pos is not at the start of a page, unless containing is set, which reads the page pos is on.
+local function read_page(start, pos, containing)
+	local pages = message_pages(start)
+	local n = nil
+	for i, at in ipairs(pages) do
+		if pos == at or pos == at - 1 or (containing and pos >= at) then n = i end
+	end
+	if not n then return nil end
+	local t = text_at(pages[n], pages[n + 1] and (pages[n + 1] - pages[n]) or 1200, true)
+	if n == 1 then
+		local who = speaker()
+		if who ~= '' then t = who .. ': ' .. t end
+	end
+	if #pages > 1 then
+		t = t .. ' Page ' .. n .. ' of ' .. #pages .. '.'
+		if n < #pages then t = t .. ' Press ' .. (BTN[0xF0][u8(0x78BA) + 1] or 'C') .. ' for the next page.' end
+	end
+	return t
+end
+
 local function dialogue()
 	local st = u8(0x9740)
 	local start = u16(0x97D0)
-	-- A new message normally opens a new box (0x9740 becomes 2). Some, like Jordan's
-	-- instruction screens, follow on in the same box with only the message start changing,
-	-- so either one marks a message to read once the printer is at its start.
-	if st == 2 and prev.st ~= 2 then prev.waiting = true end
-	if st == 2 and prev.start and start ~= prev.start then prev.waiting = true end
-	if st ~= 2 then prev.waiting = false end
-	if prev.waiting and st == 2 then
-		local pos = u16(0x9746)
-		-- The first box of a message speaks the whole message; later boxes of the same
-		-- message are already spoken.
-		if pos == start then
-			prev.waiting = false
-			local t = read_message()
-			if t ~= '' then
-				last_message = t
-				say(t)
-				msgFrame = A.frame
-			end
-		elseif prev.st ~= 2 or start ~= prev.start then
-			-- Opened part way through a message: that box is not a new message.
-			if prev.st ~= 2 then prev.waiting = false end
+	-- A new box (0x9740 becomes 2) is a new message or the next page of one. Some messages, like
+	-- Jordan's instruction screens, follow on in the same box with only the message start
+	-- changing. The page is read two frames after printing begins (0x9740 leaves 2), because
+	-- the game sets up Jordan's screen as the first letters print; the printer position from
+	-- while the box was opening says which page it is.
+	-- 0x9745 is 6 while Jordan's screen prints, and goes back to 1 when a page ends, so it is
+	-- remembered until the text box closes.
+	if u8(0x9745) == 6 then A.jordanScreen = true elseif st == 0 then A.jordanScreen = false end
+	if st == 2 then
+		if prev.st ~= 2 then prev.waiting = true end
+		prev.boxPos = u16(0x9746)
+	end
+	if prev.start and start ~= prev.start then
+		prev.waiting = true
+		prev.boxPos = start
+	end
+	if prev.waiting and st ~= 2 and st ~= 0 and not prev.readAt then
+		prev.readAt = A.frame + 2   -- Jordan's screen is set up as the first letters print
+	end
+	if prev.waiting and prev.readAt and A.frame >= prev.readAt and st ~= 2 and st ~= 0 then
+		prev.waiting, prev.readAt = false, nil
+		local t = read_page(start, prev.boxPos or start)
+		if t and t ~= '' then
+			last_message = t
+			say(t)
+			msgFrame = A.frame
 		end
+		-- If Jordan's screen only shows up a little later, the page is read again with its
+		-- page breaks, so a long entry is never read as one block.
+		prev.recheck = (not A.jordanScreen) and { until_ = A.frame + 20, start = start, pos = prev.boxPos or start } or nil
+	elseif prev.recheck and A.jordanScreen then
+		local r = prev.recheck
+		prev.recheck = nil
+		if start == r.start and A.frame <= r.until_ then
+			local t = read_page(r.start, r.pos)
+			if t and t ~= '' and t ~= last_message then last_message = t; say(t); msgFrame = A.frame end
+		end
+	elseif st == 0 or st == 2 then
+		if st == 0 then prev.waiting = false end
+		prev.readAt = nil
 	end
 	prev.st = st
 	prev.start = start
@@ -1121,7 +1210,10 @@ local function cancel_button() return BTN[0xEE][u8(0x78BA) + 1] or 'B' end
 local function do_action(id)
 	if id == 'repeat' then say(last_said)
 	elseif id == 'reread' then
-		if u8(0x9740) ~= 0 then last_message = read_message() end
+		if u8(0x9740) ~= 0 then
+			local page = read_page(u16(0x97D0), u16(0x9746), true)
+			last_message = page or read_message()
+		end
 		say(last_message ~= '' and last_message or 'No message yet.')
 	elseif id == 'menu' then
 		if A.screenValue then say(A.screenValue)
@@ -1461,15 +1553,15 @@ local function kb_find()
 end
 local function kb_key()
 	if not vramOK then return nil end
-	if not (kb.index and kb_entry_ok(kb.index)) then
-		kb.index = nil
-		-- The cursor sprite moves around the sprite table, so while the keyboard is up it is
-		-- looked for again straight away; otherwise only every 20 frames.
-		if not kb.active and A.frame < kb.scanAt then return nil end
+	-- The cursor is drawn twice: the first sprite moves at once and a second, later in the
+	-- table, trails behind it. So the first match in the table is always used, looked for
+	-- every frame while the keyboard is up (otherwise only every 20 frames).
+	if not kb.active then
+		if A.frame < kb.scanAt then return nil end
 		kb.scanAt = A.frame + 20
-		kb.index = kb_find()
-		if not kb.index then return nil end
 	end
+	kb.index = kb_find()
+	if not kb.index then return nil end
 	local a = 0xFE00 + kb.index * 8
 	local y, x = vu16(a) % 0x400, vu16(a + 6) % 0x200
 	local row = KB_ROWS[y]

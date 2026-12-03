@@ -82,11 +82,15 @@ Choose Use Metal Gear, Videophone, Call. The arrows move between keys and each k
 
 ## Jordan's name keyboard
 
-When Jordan's ID file asks for a name, each key is spoken as you move: A to M on the top row, N to Z on the second, and dash, full stop, apostrophe, delete, space and OK on the bottom row. The select button (C with the standard controls) types the key and reads back the name so far. Choose OK to search.
+When Jordan's ID file asks for a name, each key is spoken as you move: A to M on the top row, N to Z on the second, and dash, full stop, apostrophe, delete, space and OK on the bottom row. The select button (C with the standard controls) types the key and reads back the name so far. Choose OK to search. Keys are spoken as soon as the cursor moves.
 
 ## Long menus
 
 Menus with more choices than fit on screen, like Jordan's fact file, turn pages as you scroll. Each choice is still read with its place in the whole list, for example "Politics, 7 of 8".
+
+## Long entries
+
+Jordan's fact file entries and other long texts on Jordan's screen fill several pages, and the game waits for you on each one. The mod reads one page at a time and ends it with its page number, for example "Page 1 of 4. Press C for the next page." Press the select button (C with the standard controls) to go on. The reread key reads the page on screen again.
 
 ## Automatic updates
 
