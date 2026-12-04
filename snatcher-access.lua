@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.36
+-- Snatcher Access, version 0.37
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.36', frame = 0, hooks = {}}
+local A = {version = '0.37', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -380,15 +380,22 @@ local function check_updates()
 		if not path:find('%.%.') and not path:find('^[/\\]') then files[#files + 1] = {path = path, size = tonumber(size)} end
 	end
 	if #files == 0 then update_log('empty manifest'); say('The update could not be downloaded.'); return false end
-	local File = luanet.import_type('System.IO.File')
 	local Directory = luanet.import_type('System.IO.Directory')
-	local Path = luanet.import_type('System.IO.Path')
+	-- BizHawk hands a download back as a Lua string holding the file's bytes, so sizes are
+	-- checked with # and the files are written with Lua's own file functions.
+	local function size_of(data)
+		if type(data) == 'string' then return #data end
+		local n = nil
+		pcall(function() n = data.Length end)
+		return n
+	end
 	-- Download everything first; only replace files once every download is complete and correct.
 	local staged = {}
 	for _, item in ipairs(files) do
 		local data = http_get(base .. item.path, true)
-		if data.Length ~= item.size then
-			update_log(item.path .. ' has the wrong size (' .. tostring(data.Length) .. ' instead of ' .. item.size .. ')')
+		local got = size_of(data)
+		if got ~= item.size or type(data) ~= 'string' then
+			update_log(item.path .. ' has the wrong size (' .. tostring(got) .. ' instead of ' .. item.size .. ')')
 			say('The update could not be downloaded. Your current version is unchanged.')
 			return false
 		end
@@ -396,10 +403,21 @@ local function check_updates()
 		staged[#staged + 1] = {dest = dest, data = data}
 	end
 	for _, s in ipairs(staged) do
-		Directory.CreateDirectory(Path.GetDirectoryName(s.dest))
-		File.WriteAllBytes(s.dest .. '.new', s.data)
+		local dir = s.dest:match('^(.*)\\[^\\]*$')
+		if dir then pcall(function() Directory.CreateDirectory(dir) end) end
+		local f = io.open(s.dest .. '.new', 'wb')
+		if not f then
+			update_log('could not write ' .. s.dest)
+			say('The update could not be saved. Your current version is unchanged.')
+			for _, t in ipairs(staged) do os.remove(t.dest .. '.new') end
+			return false
+		end
+		f:write(s.data); f:close()
 	end
-	for _, s in ipairs(staged) do File.Copy(s.dest .. '.new', s.dest, true); File.Delete(s.dest .. '.new') end
+	for _, s in ipairs(staged) do
+		os.remove(s.dest)
+		if not os.rename(s.dest .. '.new', s.dest) then update_log('could not replace ' .. s.dest) end
+	end
 	update_log('updated from ' .. A.version .. ' to ' .. latest)
 	say('Updated to Snatcher Access ' .. latest .. '. Restarting.')
 	return true
@@ -754,9 +772,20 @@ local pagedKey, pagedIndex = nil, nil
 local function menu_index(items)
 	local cur, page = u8(0x9710), u8(0x9715)
 	if page == 0 and cur < #items then return cur end
-	-- The start of the highlighted text is part of the key, read as plain numbers, because the
-	-- game updates that text a moment after the cursor.
-	local key = cur .. ':' .. page .. ':' .. memory.read_u32_be(0x96E9, D) .. ':' .. memory.read_u32_be(0x96ED, D) .. ':' .. table.concat(items, '|')
+	-- The whole highlighted text is part of the key, because the game updates that text a moment
+	-- after the cursor, and many items start the same way ("Concerning Junker", "Concerning
+	-- Snatchers"). BizHawk hashes it without making a table.
+	local textKey
+	if memory.hash_region then
+		local ok, h = pcall(memory.hash_region, 0x96E9, 40, D)
+		if ok then textKey = h end
+	end
+	if not textKey then
+		local parts = {}
+		for o = 0, 36, 4 do parts[#parts + 1] = memory.read_u32_be(0x96E9 + o, D) end
+		textKey = table.concat(parts, '.')
+	end
+	local key = cur .. ':' .. page .. ':' .. textKey .. ':' .. table.concat(items, '|')
 	if key == pagedKey then return pagedIndex end
 	local raw = memory.read_bytes_as_array(0x96E9, 48, D)
 	local chars = {}
@@ -803,7 +832,7 @@ local function menus()
 	-- different frames, so a paged menu's choice is only read once it has held for a few frames.
 	if u8(0x9715) >= 1 then
 		if line ~= prev.menuPending then prev.menuPending, prev.menuPendingAt = line, A.frame end
-		if A.frame - prev.menuPendingAt < 4 then prev.menuActive = true; return end
+		if A.frame - prev.menuPendingAt < 6 then prev.menuActive = true; return end
 	end
 	if key ~= menuKey or not prev.menuActive then
 		-- A menu that opens right after a line of dialogue waits for that line.
@@ -1045,7 +1074,7 @@ local function aim_assist(phase)
 	if not A.aim or phase ~= 2 then aimHeld = {}; return end
 	-- Draw the blaster once at the start of each scene (whichever button Options gives "draw").
 	if u8(0x80E1) == 0 and (shot.drawTries or 0) < 3 and A.frame >= (shot.drawAt or 0) then
-		local letter = BTN[0xEC][u16(0x78BA) + 1] or 'A'
+		local letter = BTN[0xEC][u8(0x78BA) + 1] or 'A'
 		press({[letter] = true})
 		shot.drawTries = (shot.drawTries or 0) + 1
 		shot.drawAt = A.frame + 20
@@ -1108,6 +1137,8 @@ end
 local function shooting()
 	local phase = u8(0x78E9)
 	local on = phase == 1 or phase == 2
+	-- The shooting range flags a scene for a moment before it sets your life; wait for it.
+	if on and not shot.active and u8(0x892D) == 0 then on = false end
 	if on ~= shot.active then
 		if not on and shot.active then check_life() end   -- the last hit can land as the scene ends
 		shot.active = on
@@ -1116,7 +1147,14 @@ local function shooting()
 		shot.beaconCell, shot.beaconNext, shot.quietUntil = nil, nil, nil
 		if on then
 			shot.life = u8(0x892D)
-			say('Shooting! Life ' .. shot.life .. '.' .. (A.aim and ' Aim assist on.' or ''), false)
+			local hint = ''
+			if not A.aim and u8(0x80E1) ~= 1 then
+				-- Without aim assist nothing draws the blaster for you, so say which button does.
+				local letter = BTN[0xEC][u8(0x78BA) + 1] or 'A'
+				local where = A.genesis_where and A.genesis_where(letter)
+				hint = ' Draw your blaster with ' .. (where or letter) .. '.'
+			end
+			say('Shooting! Life ' .. shot.life .. '.' .. (A.aim and ' Aim assist on.' or hint), false)
 			if not dbg then dbg = io.open(folder .. 'snatcher-shooting.log', 'a') end
 			if dbg then dbg:write(os.date('%H:%M:%S'), ' shooting start\n') end
 		else
@@ -1222,6 +1260,11 @@ local GAME_USED = {}
 for _, b in ipairs({'Up', 'Down', 'Left', 'Right', 'A', 'B', 'C', 'Start'}) do
 	for _, n in ipairs(PAD[b]) do GAME_USED[n] = b end
 end
+do
+	local parts = {}
+	for _, b in ipairs({'A', 'B', 'C', 'Start'}) do parts[#parts + 1] = b .. ' = ' .. table.concat(PAD[b], ', ') end
+	note('Genesis buttons: ' .. table.concat(parts, '; '))
+end
 
 local ACTIONS = {
 	{id = 'repeat', name = 'Repeat last speech', key = 'R', pad = 'X1 LeftShoulder'},
@@ -1256,6 +1299,23 @@ local function bind_name(kind, id)
 	if x then return XBOX_NAMES[x] or x end
 	return (b:gsub('^J%d+ ', 'joystick '))
 end
+-- Where a Genesis button is on this player's keyboard and controller, for example
+-- "Z or X button", read from BizHawk's own settings.
+local function genesis_where(btn)
+	local keys, pads, sticks = {}, {}, {}
+	for _, n in ipairs(PAD[btn] or {}) do
+		local x = n:match('^X%d+ (.+)$')
+		if x then pads[#pads + 1] = XBOX_NAMES[x] or x
+		elseif n:match('^J%d+ ') then sticks[#sticks + 1] = (n:gsub('^J%d+ ', 'joystick '))
+		elseif n ~= '' then keys[#keys + 1] = n end
+	end
+	local all = {}
+	for _, list in ipairs({keys, pads}) do for _, v in ipairs(list) do all[#all + 1] = v end end
+	if #pads == 0 then for _, v in ipairs(sticks) do all[#all + 1] = v end end
+	if #all == 0 then return nil end
+	return table.concat(all, ' or ')
+end
+A.genesis_where = genesis_where
 local function action_by_id(id) for _, a in ipairs(ACTIONS) do if a.id == id then return a end end end
 
 local function help_text()
@@ -1285,6 +1345,15 @@ local function pad_held(btn)
 end
 local function select_button() return BTN[0xF0][u8(0x78BA) + 1] or 'C' end
 local function cancel_button() return BTN[0xEE][u8(0x78BA) + 1] or 'B' end
+-- Start, or any face button except the one Options makes cancel.
+local function confirm_fresh()
+	if pad_fresh('Start') then return true end
+	local cancel = cancel_button()
+	for _, b in ipairs({'A', 'B', 'C'}) do
+		if b ~= cancel and pad_fresh(b) then return true end
+	end
+	return false
+end
 
 local function do_action(id)
 	if id == 'repeat' then say(last_said)
@@ -1519,7 +1588,7 @@ local function settings_menu_input()
 		if item.left then item.left() end
 	elseif pad_fresh('Right') then
 		if item.right then item.right() end
-	elseif pad_fresh(select_button()) or pad_fresh('Start') then
+	elseif confirm_fresh() then
 		if item.select then item.select() end
 	elseif pad_fresh(cancel_button()) or fresh('Escape') then
 		A.menu_back()
@@ -1562,9 +1631,23 @@ local function mod_menu_tick()
 		block = true
 	else
 		ctx = entry_context()
-		if entry and (not ctx or ctx.kind ~= entry.kind) then entry = nil end
+		-- The game redraws its menu now and then, so the menu can briefly look absent; only a
+		-- different menu, or no menu for a while, ends the entry.
+		if entry then
+			if ctx and ctx.kind ~= entry.kind then
+				note('Mod settings entry: left, the game changed to another menu'); entry = nil
+			elseif not ctx then
+				entry.lost = (entry.lost or 0) + 1
+				if entry.lost > 30 then note('Mod settings entry: left, the menu closed'); entry = nil end
+			else
+				entry.lost = 0
+			end
+		end
 		if entry then
 			block = true
+			local pressed = {}
+			for b in pairs(PAD) do if pad_fresh(b) then pressed[#pressed + 1] = b end end
+			if #pressed > 0 then note('Mod settings entry: pressed ' .. table.concat(pressed, ' ')) end
 			if pad_fresh('Up') then
 				-- Back to the game's last item: read it again ('' makes the title screen say it at once).
 				entry = nil; holdOff = true
@@ -1573,9 +1656,13 @@ local function mod_menu_tick()
 				-- Wrap round to the game's first item, as the game itself would.
 				entry = nil; holdOff = true; inject = {button = 'P1 Down', frames = 2}
 				prev.cursor = nil; prev.screenValue = ''
-			elseif pad_fresh(select_button()) or pad_fresh('Start') then
+			elseif confirm_fresh() then
+				-- Any of the buttons that confirm opens it, whichever one a player's controller puts
+				-- under their thumb.
+				note('Mod settings entry: opened')
 				A.open_settings()
 			elseif pad_fresh(cancel_button()) then
+				note('Mod settings entry: cancelled')
 				entry = nil; holdOff = true
 				if ctx.kind == 'metal gear' then inject = {button = 'P1 ' .. cancel_button(), frames = 2} end
 			end
@@ -1584,6 +1671,7 @@ local function mod_menu_tick()
 			-- game sees a press on the same frame the mod does, so Down from the item above
 			-- must not count as Down on the last item.
 			if pad_fresh('Down') then
+				note('Mod settings entry: highlighted in the ' .. ctx.kind .. ' menu')
 				entry = {kind = ctx.kind, count = ctx.count}
 				block = true
 				say('Mod settings, ' .. ctx.count .. ' of ' .. ctx.count .. '. Press ' .. select_button() .. ' to open.')
@@ -1683,9 +1771,23 @@ local function name_entry()
 		kb.paused = false
 		say(key_name(k))
 	end
+	-- A text box opening means the game is showing something (it searches by itself once a
+	-- whole name on file has been typed): the select button now turns its pages, so nothing
+	-- counts as typed until the cursor moves again.
+	local st = u8(0x9740)
+	if st == 2 or st == 3 then
+		if not kb.paused then kb.name, kb.paused = '', true end
+	end
 	-- Keep a copy of what has been typed, from the select button presses.
 	local ok, pad = pcall(joypad.getimmediate)
 	local down = ok and type(pad) == 'table' and pad['P1 ' .. sel] and true or false
+	-- Start searches straight away, like choosing OK.
+	local startDown = ok and type(pad) == 'table' and pad['P1 Start'] and true or false
+	if startDown and not kb.startDown and not kb.paused then
+		say(kb.name == '' and 'Searching.' or ('Searching for ' .. kb.name .. '.'))
+		kb.name, kb.paused = '', true
+	end
+	kb.startDown = startDown
 	if down and not kb.selDown and not kb.paused then
 		if k == 'delete' then
 			kb.name = kb.name:sub(1, -2)

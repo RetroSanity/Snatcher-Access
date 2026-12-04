@@ -52,6 +52,8 @@ Snatcher uses three buttons. By default:
 
 The layout can be changed in Options, Controls. The mod follows it, including when the game names a button.
 
+These are Genesis buttons. With BizHawk's standard controller setup an Xbox controller has them on different letters: **Y** is Genesis C (select and shoot), **A** is Genesis B (cancel), and **X** is Genesis A (draw the blaster). When aim assist is off, the mod tells you at the start of each shooting scene which keys and buttons draw your blaster.
+
 ## What is read
 
 - Every line of text, with the speaker's name.
@@ -98,7 +100,7 @@ Each time the script starts, it checks this repository for a newer published rel
 
 ## Mod settings
 
-**Mod settings** is an extra choice at the end of the Metal Gear menu (Use Metal Gear) and of the title screen menu: press Down on the last choice to reach it, then the select button (C with the standard controls) to open it. **O** on the keyboard, or **Back** on an Xbox controller, opens it anywhere except during a shooting scene. Up and down move, left and right change a setting, the select button chooses, and the cancel button (B) or Escape goes back. While it is open the game ignores your buttons.
+**Mod settings** is an extra choice at the end of the Metal Gear menu (Use Metal Gear) and of the title screen menu: press Down on the last choice to reach it, then C, A or Start to open it (B backs out). **O** on the keyboard, or **Back** on an Xbox controller, opens it anywhere except during a shooting scene. Up and down move, left and right change a setting, the select button chooses, and the cancel button (B) or Escape goes back. While it is open the game ignores your buttons.
 
 - **Audio settings**: the volume of the enemy beeps, the civilian warning sound, and the hit and kill sounds, in steps of 10 percent. Each change plays the sound.
 - **Controls**: change the keyboard key or controller button for each mod action. Choose an action and press the new key or button; Left clears it. Keys and buttons the game uses are refused. **Reset all controls** puts the defaults back.

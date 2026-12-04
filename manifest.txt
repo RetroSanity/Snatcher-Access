@@ -1,7 +1,7 @@
-version 0.36
-file 73973 snatcher-access.lua
+version 0.37
+file 78145 snatcher-access.lua
 file 1363968 prism.dll
-file 8276 README.txt
+file 8613 README.txt
 file 38852 sounds/civilian0.wav
 file 38852 sounds/civilian1.wav
 file 38852 sounds/civilian2.wav

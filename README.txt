@@ -1,4 +1,4 @@
-SNATCHER ACCESS, version 0.36
+SNATCHER ACCESS, version 0.37
 A screen reader mod for Snatcher (USA, Sega CD), played in the BizHawk emulator.
 It reads the game aloud so blind players can play it from start to finish.
 
@@ -55,6 +55,11 @@ Snatcher uses three buttons. By default:
   A: draw or put away your blaster in shooting scenes.
   Start: start, and skip some cut scenes.
 The layout can be changed in Options, Controls; the mod follows it.
+These are Genesis buttons. With BizHawk's standard controller setup an
+Xbox controller has them on different letters: Y is Genesis C (select
+and shoot), A is Genesis B (cancel), and X is Genesis A (draw the
+blaster). Start is Start. When aim assist is off, the mod tells you at the
+start of each shooting scene which keys and buttons draw your blaster.
 
 WHAT IS READ
 Every line of text with the speaker's name. Every command menu and list,
@@ -119,7 +124,7 @@ called no-update.txt next to snatcher-access.lua.
 MOD SETTINGS
 Mod settings is an extra choice at the end of the Metal Gear menu (Use Metal
 Gear) and of the title screen menu: press Down on the last choice to reach
-it, then the select button (C with the standard controls) to open it. O on
+it, then C, A or Start to open it (B backs out). O on
 the keyboard, or Back on an Xbox controller, opens it anywhere except during
 a shooting scene. Up and down move, left and right change a setting, the
 select button chooses, and the cancel button (B) or Escape goes back. While
