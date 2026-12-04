@@ -82,6 +82,8 @@ The Junker HQ shooting range uses the same nine spots, so practise there.
 
 Choose Use Metal Gear, Videophone, Call. The arrows move between keys and each key is spoken. C types a key and reads back the number so far. B deletes a digit. The call goes through as soon as you type a number the game knows.
 
+When a question needs a number typed (Katrina asks her father's age), the same number pad is used and read the same way: type the digits, then press Start to answer.
+
 ## Jordan's name keyboard
 
 When Jordan's ID file asks for a name, each key is spoken as you move: A to M on the top row, N to Z on the second, and dash, full stop, apostrophe, delete, space and OK on the bottom row. The select button (C with the standard controls) types the key and reads back the name so far. Choose OK to search. Keys are spoken as soon as the cursor moves.

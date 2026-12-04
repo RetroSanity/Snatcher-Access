@@ -939,8 +939,11 @@ local function typed()
 	return table.concat(t, ' '), n
 end
 local function phone()
-	-- 0x97F1 becomes 6 once the pad has finished drawing its empty digit boxes.
-	local on = u8(0x9719) == 10 and u8(0x97F1) == 6 and u8(0x97F0) >= 7
+	-- 0x97F1 becomes 6 once the pad has finished drawing its empty digit boxes. 0x9719 is 10
+	-- for the videophone and 13 for a number to answer (Katrina asking her father's age); both
+	-- use the same keypad.
+	local mode = u8(0x9719)
+	local on = (mode == 10 or mode == 13) and u8(0x97F1) == 6 and u8(0x97F0) >= 7
 	local key = nil
 	if on then
 		local v = u8(0x97F0) - 7
@@ -949,16 +952,23 @@ local function phone()
 	end
 	local digits, n = typed()
 	if on and digits == nil then return end   -- try again next frame
+	local sel = BTN[0xF0][u8(0x78BA) + 1] or 'C'
+	local del = BTN[0xEE][u8(0x78BA) + 1] or 'B'
 	if on and not prev.phone then
-		say('Dial a number. Arrows choose a key, C types it, B deletes. The call goes through as soon as the number is complete. Key ' .. (key or '?') .. '.', false)
+		if mode == 13 then
+			say('Number pad. Arrows choose a key, ' .. sel .. ' types it, ' .. del .. ' deletes, and Start enters the answer. Key ' .. (key or '?') .. '.', false)
+		else
+			say('Dial a number. Arrows choose a key, ' .. sel .. ' types it, ' .. del .. ' deletes. The call goes through as soon as the number is complete. Key ' .. (key or '?') .. '.', false)
+		end
 	elseif on then
-		if n > (prev.phoneCount or 0) then say(digits)
+		if n > (prev.phoneCount or 0) then say('Number: ' .. digits)
 		elseif n < (prev.phoneCount or 0) then say(n == 0 and 'Deleted. No digits.' or ('Deleted. ' .. digits))
 		elseif key ~= prev.phoneKey then say(key or '?') end
 	elseif prev.phone and (prev.phoneCount or 0) > 0 then
-		say('Dialling ' .. prev.phoneDigits .. '.')
+		say((prev.phoneMode == 13 and 'Entered ' or 'Dialling ') .. prev.phoneDigits .. '.')
 	end
 	prev.phone, prev.phoneKey, prev.phoneCount, prev.phoneDigits = on, key, n, digits
+	if on then prev.phoneMode = mode end
 	if on then A.screenValue = (digits ~= '' and ('Number so far: ' .. digits .. '. ') or 'No digits yet. ') .. 'Key ' .. (key or '?') .. '.' end
 end
 
@@ -1752,7 +1762,7 @@ local function key_name(k) return KEY_NAMES[k] or k end
 local function name_entry()
 	-- Not during a shooting scene or on the videophone keypad, which have their own cursors.
 	local k = nil
-	if u8(0x78E9) == 0 and not (u8(0x9719) == 10 and u8(0x97F1) == 6) then k = kb_key() end
+	if u8(0x78E9) == 0 and not ((u8(0x9719) == 10 or u8(0x9719) == 13) and u8(0x97F1) == 6) then k = kb_key() end
 	if not k then
 		if kb.active and A.frame - (kb.seen or 0) > 40 then kb.active = false; kb.key = nil end
 		if kb.active then A.keyboardActive = true end

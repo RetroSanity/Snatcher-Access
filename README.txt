@@ -93,6 +93,8 @@ VIDEOPHONE
 Use Metal Gear, Videophone, Call. Arrows move between keys and each key is
 spoken. C types a key and reads back the number so far. B deletes a digit.
 The call goes through as soon as you type a number the game knows.
+When a question needs a number typed (Katrina asks her father's age), the
+same number pad is used: type the digits, then press Start to answer.
 
 JORDAN NAME KEYBOARD
 When Jordan's ID file asks for a name, each key is spoken as you move: the
