@@ -608,7 +608,9 @@ local function message_pages(off)
 	local bytes = memory.read_bytes_as_array(a, math.min(1200, 0x80000 - a), D)
 	local pages = {off}
 	local wrap = u8(0x9745) == 6 or A.jordanScreen
-	local W, L = 26, 7
+	-- Lines hold at least 28 characters (Mika's ID file has "criminals, but psychological" on
+	-- one line). If a page turns out longer or shorter, the reading corrects itself as it goes.
+	local W, L = 28, 7
 	local col, lines = 0, 1
 	local i, n = 1, #bytes
 	while i <= n do
@@ -699,19 +701,46 @@ end
 -- Returns nil if pos is not at the start of a page, unless containing is set, which reads the page pos is on.
 local function read_page(start, pos, containing)
 	local pages = message_pages(start)
-	local n = nil
-	for i, at in ipairs(pages) do
-		if pos == at or pos == at - 1 or (containing and pos >= at) then n = i end
+	local lp = A.lastPage
+	local n, from, stop, total
+	if containing then
+		-- Read again: the page holding the printer position, from the prediction.
+		for i, at in ipairs(pages) do if pos >= at then n = i end end
+		if not n then return nil end
+		if lp and lp.msg == start and lp.from and lp.from <= pos then
+			n, from, stop, total = lp.n, lp.from, lp.stop, lp.total
+		else
+			from, stop, total = pages[n], pages[n + 1], #pages
+		end
+	else
+		if pos < start then return nil end
+		if pos <= start + 1 then n = 1
+		elseif lp and lp.msg == start and lp.from and pos > lp.from then n = lp.n + 1
+		else
+			n = 1
+			for i, at in ipairs(pages) do if at <= pos + 1 then n = i end end
+		end
+		-- The rest of the message is laid out from where the game really started this page,
+		-- skipping the page or line break the printer may still be sitting on.
+		if pos > start + 1 then
+			while pos < start + 1200 do
+				local b = memory.read_u8(BANK + pos, D)
+				if b ~= 0xF6 and b ~= 0xF2 and b ~= 0x20 then break end
+				pos = pos + 1
+			end
+		end
+		local rest = (pos <= start + 1) and pages or message_pages(pos)
+		from, stop, total = (pos <= start + 1) and start or pos, rest[2], n - 1 + #rest
 	end
-	if not n then return nil end
-	local t = text_at(pages[n], pages[n + 1] and (pages[n + 1] - pages[n]) or 1200, true)
+	local t = text_at(from, stop and (stop - from) or 1200, true)
+	A.lastPage = {msg = start, from = from, stop = stop, n = n, total = total, extraDone = false}
 	if n == 1 then
 		local who = speaker()
 		if who ~= '' then t = who .. ': ' .. t end
 	end
-	if #pages > 1 then
-		t = t .. ' Page ' .. n .. ' of ' .. #pages .. '.'
-		if n < #pages then t = t .. ' Press ' .. (BTN[0xF0][u8(0x78BA) + 1] or 'C') .. ' for the next page.' end
+	if total > 1 then
+		t = t .. ' Page ' .. n .. ' of ' .. total .. '.'
+		if n < total then t = t .. ' Press ' .. (BTN[0xF0][u8(0x78BA) + 1] or 'C') .. ' for the next page.' end
 	end
 	return t
 end
@@ -759,6 +788,17 @@ local function dialogue()
 	elseif st == 0 or st == 2 then
 		if st == 0 then prev.waiting = false end
 		prev.readAt = nil
+	end
+	-- If a page turns out to hold more than was read (the game fitted in another word or two),
+	-- the rest is read once the page has finished printing.
+	local lp = A.lastPage
+	if (st == 4 or st == 5) and prev.st ~= st and A.jordanScreen and lp and lp.msg == start and lp.stop and not lp.extraDone then
+		lp.extraDone = true
+		local p = u16(0x9746)
+		if p > lp.stop + 1 then
+			local extra = text_at(lp.stop, p - lp.stop, true)
+			if extra and extra:find('%w') then say(extra, false) end
+		end
 	end
 	prev.st = st
 	prev.start = start
@@ -819,7 +859,7 @@ local function menus()
 	local items = menu_items(not prev.menuActive)
 	if not items then prev.menuActive = true; return end
 	-- Jordan's name keyboard leaves an index of name groups (Abcde, Fghi...) flagged as a menu.
-	if items[1] == 'Abcde' then prev.menuActive = true; return end
+	if items[1] == 'Abcde' then prev.menuActive = true; A.kbIndexAt = A.frame; return end
 	local key = table.concat(items, '|')
 	local cur = menu_index(items)
 	if not cur then prev.menuActive = true; return end
@@ -1772,6 +1812,7 @@ local function entered(name)
 end
 local function name_entry()
 	-- Not during a shooting scene or on the videophone keypad, which have their own cursors.
+	if u8(0x9740) ~= 0 then kb.clearSince = nil elseif not kb.clearSince then kb.clearSince = A.frame end
 	local k = nil
 	if u8(0x78E9) == 0 and not ((u8(0x9719) == 10 or u8(0x9719) == 13) and u8(0x97F1) == 6) then k = kb_key() end
 	if not k then
@@ -1779,11 +1820,27 @@ local function name_entry()
 		if kb.active then A.keyboardActive = true end
 		return
 	end
+	-- The cursor's sprite can linger behind a message (a search result), so the keyboard only
+	-- starts while no text box is showing.
+	if not kb.active then
+		-- Jordan's keyboard is known to be up when its name index shows (the mod sees it as a menu
+		-- starting "Abcde"); any other keyboard once the screen has been clear of text and menus.
+		local index = A.kbIndexAt and A.frame - A.kbIndexAt <= 2
+		local ready
+		if kb.jordan then ready = index
+		else ready = kb.clearSince and A.frame - kb.clearSince >= 15 and (index or not prev.menuActive) end
+		if not ready then return end
+	end
 	kb.seen = A.frame
 	A.keyboardActive = true
 	local sel = BTN[0xF0][u8(0x78BA) + 1] or 'C'
 	if not kb.active then
-		kb.active, kb.name, kb.key = true, '', k
+		kb.active, kb.name, kb.key, kb.count = true, '', k, nil
+		-- A button already held (the press that closed the last message) is not a key press.
+		local ok, pad = pcall(joypad.getimmediate)
+		kb.selDown = ok and type(pad) == 'table' and pad['P1 ' .. sel] and true or false
+		kb.startDown = ok and type(pad) == 'table' and pad['P1 Start'] and true or false
+		kb.paused = false
 		if on_jordan() then
 			say('Name keyboard. Up and down change rows, left and right move along them. Press ' .. sel .. ' to type the highlighted key, then choose OK. ' .. key_name(k))
 		else
@@ -1793,40 +1850,59 @@ local function name_entry()
 	end
 	if k ~= kb.key then
 		kb.key = k
-		kb.paused = false
-		say(key_name(k))
+		-- The game puts the cursor back on A when it searches; that is not a move to announce.
+		if u8(0x9740) == 0 then
+			kb.paused = false
+			say(key_name(k))
+		end
 	end
 	-- A text box opening means the game is showing something (it searches by itself once a
 	-- whole name on file has been typed): the select button now turns its pages, so nothing
 	-- counts as typed until the cursor moves again.
 	local st = u8(0x9740)
 	if st == 2 or st == 3 then
-		if not kb.paused then kb.name, kb.paused = '', true end
+		kb.paused = true
 	end
-	-- Keep a copy of what has been typed, from the select button presses.
+	-- What has been typed is read from the game: 0x97F2 holds how many characters, and the
+	-- characters themselves start at 0x9759 (the number pad uses the same place).
+	local n = u8(0x97F2)
+	local name = kb.name
+	if n <= 20 then
+		local t = {}
+		if n > 0 then
+			local b = memory.read_bytes_as_array(0x9759, n, D)
+			for i = 1, n do
+				local c = b[i]
+				-- The game counts a new character a frame before it writes it: wait for it.
+				if c < 0x20 or c >= 0x7F then n = kb.count or 0; t = nil; break end
+				t[#t + 1] = string.char(c)
+			end
+		end
+		if t then name = table.concat(t) end
+	else
+		n = kb.count or 0
+	end
 	local ok, pad = pcall(joypad.getimmediate)
 	local down = ok and type(pad) == 'table' and pad['P1 ' .. sel] and true or false
-	-- Start searches straight away, like choosing OK.
 	local startDown = ok and type(pad) == 'table' and pad['P1 Start'] and true or false
-	if startDown and not kb.startDown and not kb.paused then
-		say(entered(kb.name))
-		kb.name, kb.paused = '', true
-	end
-	kb.startDown = startDown
-	if down and not kb.selDown and not kb.paused then
-		if k == 'delete' then
-			kb.name = kb.name:sub(1, -2)
-			say('Deleted. ' .. (kb.name == '' and 'Name is empty.' or ('Name: ' .. kb.name)))
-		elseif k == 'OK' then
-			say(entered(kb.name))
-			-- The same button then moves the result messages on, so nothing counts as typed
-			-- until the cursor moves again.
-			kb.name, kb.paused = '', true
-		elseif #kb.name < 15 then
-			kb.name = kb.name .. (k == 'space' and ' ' or k)
-			say(key_name(k) .. ' typed. Name: ' .. kb.name)
+	if kb.count == nil then kb.count = n end
+	if u8(0x9740) == 0 and not kb.paused and n ~= kb.count then
+		if n > kb.count then
+			local last = name:sub(-1)
+			say((last == ' ' and 'space' or last) .. ' typed. Name: ' .. name)
+		else
+			say('Deleted. ' .. (n == 0 and 'Name is empty.' or ('Name: ' .. name)))
 		end
 	end
+	kb.count, kb.name = n, name
+	-- Start, or the select button on OK, finishes the name.
+	if not kb.paused and ((startDown and not kb.startDown) or (down and not kb.selDown and k == 'OK')) then
+		say(entered(kb.name))
+		-- The same button then moves the result messages on, so nothing counts as typed until
+		-- the cursor moves again.
+		kb.paused = true
+	end
+	kb.startDown = startDown
 	kb.selDown = down
 end
 
