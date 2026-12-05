@@ -1824,11 +1824,11 @@ local function name_entry()
 	-- starts while no text box is showing.
 	if not kb.active then
 		-- Jordan's keyboard is known to be up when its name index shows (the mod sees it as a menu
-		-- starting "Abcde"); any other keyboard once the screen has been clear of text and menus.
+		-- starting "Abcde"); the keyboard at Gibson's house once no text has shown for a moment.
 		local index = A.kbIndexAt and A.frame - A.kbIndexAt <= 2
 		local ready
 		if kb.jordan then ready = index
-		else ready = kb.clearSince and A.frame - kb.clearSince >= 15 and (index or not prev.menuActive) end
+		else ready = kb.clearSince and A.frame - kb.clearSince >= 15 end
 		if not ready then return end
 	end
 	kb.seen = A.frame
@@ -1886,12 +1886,21 @@ local function name_entry()
 	local down = ok and type(pad) == 'table' and pad['P1 ' .. sel] and true or false
 	local startDown = ok and type(pad) == 'table' and pad['P1 Start'] and true or false
 	if kb.count == nil then kb.count = n end
+	-- The game writes a new character over a few frames (sometimes a space first), so a change
+	-- is read three frames after it is first seen.
+	if n ~= kb.count and not kb.changeAt then kb.changeAt = A.frame + 3 end
+	if kb.changeAt and A.frame < kb.changeAt then
+		kb.startDown, kb.selDown = startDown, down
+		return
+	end
+	kb.changeAt = nil
 	if u8(0x9740) == 0 and not kb.paused and n ~= kb.count then
+		local label = on_jordan() and 'Name' or 'Answer'
 		if n > kb.count then
 			local last = name:sub(-1)
-			say((last == ' ' and 'space' or last) .. ' typed. Name: ' .. name)
+			say((last == ' ' and 'space' or last) .. ' typed. ' .. label .. ': ' .. name)
 		else
-			say('Deleted. ' .. (n == 0 and 'Name is empty.' or ('Name: ' .. name)))
+			say('Deleted. ' .. (n == 0 and (label .. ' is empty.') or (label .. ': ' .. name)))
 		end
 	end
 	kb.count, kb.name = n, name
