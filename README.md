@@ -88,6 +88,8 @@ When a question needs a number typed (Katrina asks her father's age), the same n
 
 When Jordan's ID file asks for a name, each key is spoken as you move: A to M on the top row, N to Z on the second, and dash, full stop, apostrophe, delete, space and OK on the bottom row. The select button (C with the standard controls) types the key and reads back the name so far. Choose OK to search. Keys are spoken as soon as the cursor moves.
 
+The same keyboard is read when a question needs a word typed (at Gibson's house); there, press Start when the answer is complete.
+
 ## Long menus
 
 Menus with more choices than fit on screen, like Jordan's fact file, turn pages as you scroll. Each choice is still read with its place in the whole list, for example "Politics, 7 of 8".

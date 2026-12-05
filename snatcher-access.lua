@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.37
+-- Snatcher Access, version 0.38
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.37', frame = 0, hooks = {}}
+local A = {version = '0.38', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -1721,7 +1721,9 @@ local kb = {index = nil, scanAt = 0, key = nil, name = '', active = false}
 local function vu16(a) return memory.read_u16_be(a, 'VRAM') end
 local function kb_entry_ok(e)
 	local a = 0xFE00 + e * 8
-	return (vu16(a + 4) % 0x800) == 0x184 and memory.read_u8(a + 2, 'VRAM') == 0x05
+	-- Jordan's keyboard draws its cursor with tile 0x184; the one at Gibson's house uses 0x504.
+	local tile = vu16(a + 4) % 0x800
+	return (tile == 0x184 or tile == 0x504) and memory.read_u8(a + 2, 'VRAM') == 0x05
 end
 local function kb_find()
 	for e = 0, 63 do   -- the sprite table at 0xFE00 runs to the end of VRAM
@@ -1741,6 +1743,7 @@ local function kb_key()
 	kb.index = kb_find()
 	if not kb.index then return nil end
 	local a = 0xFE00 + kb.index * 8
+	kb.jordan = (vu16(a + 4) % 0x800) == 0x184
 	local y, x = vu16(a) % 0x400, vu16(a + 6) % 0x200
 	local row = KB_ROWS[y]
 	if row then
@@ -1758,7 +1761,15 @@ local function kb_key()
 	return nil
 end
 local KEY_NAMES = {['-'] = 'dash', ['.'] = 'full stop', ["'"] = 'apostrophe', delete = 'delete', space = 'space', OK = 'OK, search'}
-local function key_name(k) return KEY_NAMES[k] or k end
+local function on_jordan() return kb.jordan end
+local function key_name(k)
+	if k == 'OK' and not on_jordan() then return 'OK' end
+	return KEY_NAMES[k] or k
+end
+local function entered(name)
+	if on_jordan() then return name == '' and 'Searching.' or ('Searching for ' .. name .. '.') end
+	return name == '' and 'Entered.' or ('Entered ' .. name .. '.')
+end
 local function name_entry()
 	-- Not during a shooting scene or on the videophone keypad, which have their own cursors.
 	local k = nil
@@ -1773,7 +1784,11 @@ local function name_entry()
 	local sel = BTN[0xF0][u8(0x78BA) + 1] or 'C'
 	if not kb.active then
 		kb.active, kb.name, kb.key = true, '', k
-		say('Name keyboard. Up and down change rows, left and right move along them. Press ' .. sel .. ' to type the highlighted key, then choose OK. ' .. key_name(k))
+		if on_jordan() then
+			say('Name keyboard. Up and down change rows, left and right move along them. Press ' .. sel .. ' to type the highlighted key, then choose OK. ' .. key_name(k))
+		else
+			say('Keyboard. Up and down change rows, left and right move along them. Press ' .. sel .. ' to type the highlighted key, and Start when your answer is complete. ' .. key_name(k))
+		end
 		return
 	end
 	if k ~= kb.key then
@@ -1794,7 +1809,7 @@ local function name_entry()
 	-- Start searches straight away, like choosing OK.
 	local startDown = ok and type(pad) == 'table' and pad['P1 Start'] and true or false
 	if startDown and not kb.startDown and not kb.paused then
-		say(kb.name == '' and 'Searching.' or ('Searching for ' .. kb.name .. '.'))
+		say(entered(kb.name))
 		kb.name, kb.paused = '', true
 	end
 	kb.startDown = startDown
@@ -1803,7 +1818,7 @@ local function name_entry()
 			kb.name = kb.name:sub(1, -2)
 			say('Deleted. ' .. (kb.name == '' and 'Name is empty.' or ('Name: ' .. kb.name)))
 		elseif k == 'OK' then
-			say(kb.name == '' and 'Searching.' or ('Searching for ' .. kb.name .. '.'))
+			say(entered(kb.name))
 			-- The same button then moves the result messages on, so nothing counts as typed
 			-- until the cursor moves again.
 			kb.name, kb.paused = '', true

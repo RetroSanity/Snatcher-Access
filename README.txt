@@ -1,4 +1,4 @@
-SNATCHER ACCESS, version 0.37
+SNATCHER ACCESS, version 0.38
 A screen reader mod for Snatcher (USA, Sega CD), played in the BizHawk emulator.
 It reads the game aloud so blind players can play it from start to finish.
 
@@ -102,6 +102,8 @@ letters A to M on the top row, N to Z on the second, and dash, full stop,
 apostrophe, delete, space and OK on the bottom row. The select button (C
 with the standard controls) types the key and reads back the name so far.
 Choose OK to search. Keys are spoken as soon as the cursor moves.
+The same keyboard is read when a question needs a word typed (at Gibson's
+house); there, press Start when the answer is complete.
 
 LONG MENUS
 Menus with more choices than fit on screen, like Jordan's fact file, turn
