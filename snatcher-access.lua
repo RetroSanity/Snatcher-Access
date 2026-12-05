@@ -1046,6 +1046,20 @@ local CAPTIONS = {
 	[621180609] = 'Special thanks: Michael Blaustein.',
 	[12793204] = 'Produced by Konami Co., Ltd.',
 	[2137390751] = 'Konami Omni Building, Junker Headquarters.',
+	-- Gibson's floppy disk, read on his computer. The text scrolls up by itself.
+	[1377537673] = "Gibson's disk. Snatcher Investigation File. "
+		.. 'Why do snatchers appear in the winter? Why are snatchers nocturnal? I believe I have found the answer to these questions. '
+		.. "Snatchers' vampire-like behavior is due to their desire to avoid exposure to sunlight. The reason they dislike sunlight is because of their defective artificial skin. "
+		.. 'Long-term exposure to ultraviolet rays causes overproduction of melanocytes in the epidermis of their artificial skin, leading to a form of skin cancer with the characteristics of melanoma. '
+		.. 'In other words, what we call simple sunburn is fatal to them. '
+		.. 'This relationship between ultraviolet rays and their artificial skin should give us a way to track them down. It should take at least six more months before they can develop a form of skin which overcomes this defect. '
+		.. 'These conclusions suggest several useful methods for locating and identifying snatchers. '
+		.. 'One: investigate skin condition. Check for any evidence of melanoma. '
+		.. 'Two: check for odor. Cancer cells secrete a unique, foul odor. '
+		.. 'Three: the presence of pollen. Snatchers are believed to hide in areas plentiful in SNOW-9, a snow-like, bio-engineered pollen crystal. As such, SNOW-9 can always be detected in places they appear. SNOW-9 is an allergen, causing throat pain and sneezing. '
+		.. 'Four: possession of sunscreen. In order to protect their skin from ultraviolet rays, snatchers use sunscreen even in the dead of winter. This is due to sunscreen\'s ability to block the ultraviolet rays. '
+		.. 'Of these techniques, one and four should prove particularly useful. In addition, besides working to prevent this skin cancer, snatchers maintain facilities for treating artificial skin which has actually become cancerous. I have succeeded in identifying the hospital where this is performed. '
+		.. 'P.S. Watch out for a bounty hunter named Random Hajile.',
 }
 local function caption_fingerprint()
 	local h, n = 0, 0
@@ -1408,6 +1422,13 @@ end
 local function do_action(id)
 	if id == 'repeat' then say(last_said)
 	elseif id == 'reread' then
+		-- Words drawn as pictures (the disk, titles) are repeated while they are still on screen.
+		local cap = nil
+		if prev.captionText and u8(0x788D) ~= 1 then
+			local ok, fp = pcall(caption_fingerprint)
+			if ok and fp == prev.caption then cap = prev.captionText end
+		end
+		if cap then say(cap); return end
 		if u8(0x9740) ~= 0 then
 			local page = read_page(u16(0x97D0), u16(0x9746), true)
 			last_message = page or read_message()
