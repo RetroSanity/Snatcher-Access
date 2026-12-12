@@ -745,6 +745,19 @@ local function read_page(start, pos, containing)
 	return t
 end
 
+-- Things the game only shows as pictures, added after the message that goes with them.
+local PICTURE_NOTES = {
+	-- Alton Plaza: the big advertising screen. Plato's Cavern's number is needed to find the
+	-- mask shop, and is only ever shown here.
+	{'There are advertisements on all the buildings', 'The big screen cycles through adverts. Two show videophone numbers: Plato\'s Cavern, 69-1170, and Konami, 34-5678.'},
+}
+local function with_notes(t)
+	for _, n in ipairs(PICTURE_NOTES) do
+		if t:find(n[1], 1, true) then return t .. ' ' .. n[2] end
+	end
+	return t
+end
+
 local function dialogue()
 	local st = u8(0x9740)
 	local start = u16(0x97D0)
@@ -771,6 +784,7 @@ local function dialogue()
 		prev.waiting, prev.readAt = false, nil
 		local t = read_page(start, prev.boxPos or start)
 		if t and t ~= '' then
+			t = with_notes(t)
 			last_message = t
 			say(t)
 			msgFrame = A.frame
