@@ -1804,7 +1804,9 @@ local function kb_key()
 	kb.index = kb_find()
 	if not kb.index then return nil end
 	local a = 0xFE00 + kb.index * 8
-	kb.jordan = (vu16(a + 4) % 0x800) == 0x184
+	-- Napoleon's password keyboard on the videophone (0x9719 is 12) uses Jordan's cursor too.
+	kb.phone = u8(0x9719) == 12
+	kb.jordan = (vu16(a + 4) % 0x800) == 0x184 and not kb.phone
 	local y, x = vu16(a) % 0x400, vu16(a + 6) % 0x200
 	local row = KB_ROWS[y]
 	if row then
@@ -1845,7 +1847,8 @@ local function name_entry()
 	-- starts while no text box is showing.
 	if not kb.active then
 		-- Jordan's keyboard is known to be up when its name index shows (the mod sees it as a menu
-		-- starting "Abcde"); the keyboard at Gibson's house once no text has shown for a moment.
+		-- starting "Abcde"); the other keyboards (Gibson's house, Napoleon's password) once no text
+		-- has shown for a moment.
 		local index = A.kbIndexAt and A.frame - A.kbIndexAt <= 2
 		local ready
 		if kb.jordan then ready = index
