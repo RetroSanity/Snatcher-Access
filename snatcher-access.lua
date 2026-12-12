@@ -890,6 +890,10 @@ local function menus()
 	end
 	if key ~= menuKey or not prev.menuActive then
 		-- A menu that opens right after a line of dialogue waits for that line.
+		if prev.dialWatch then
+			if items[1] == 'Call' then line = 'Not in service. ' .. line end
+			prev.dialWatch = false
+		end
 		say(line, (A.frame - msgFrame) > 150)
 		menuKey = key
 	elseif cur ~= prev.cursor then
@@ -1008,7 +1012,15 @@ local function phone()
 	if on and digits == nil then return end   -- try again next frame
 	local sel = BTN[0xF0][u8(0x78BA) + 1] or 'C'
 	local del = BTN[0xEE][u8(0x78BA) + 1] or 'B'
-	if on and not prev.phone then
+	-- The pad is announced a few frames after it appears: the game puts the cursor back on 0
+	-- just after the pad shows, so the key from the last call would be read first.
+	if on and not prev.phone then prev.phoneIntroAt = A.frame + 20 end
+	if on and prev.phoneIntroAt then
+		if A.frame < prev.phoneIntroAt then
+			prev.phone, prev.phoneKey, prev.phoneCount, prev.phoneDigits, prev.phoneMode = on, key, n, digits, mode
+			return
+		end
+		prev.phoneIntroAt = nil
 		if mode == 13 then
 			say('Number pad. Arrows choose a key, ' .. sel .. ' types it, ' .. del .. ' deletes, and Start enters the answer. Key ' .. (key or '?') .. '.', false)
 		else
@@ -1020,7 +1032,11 @@ local function phone()
 		elseif key ~= prev.phoneKey then say(key or '?') end
 	elseif prev.phone and (prev.phoneCount or 0) > 0 then
 		say((prev.phoneMode == 13 and 'Entered ' or 'Dialling ') .. prev.phoneDigits .. '.')
+		-- A number not in service only shows a picture and goes back to the Call menu. Any call
+		-- that connects or rings out shows text first.
+		if prev.phoneMode == 10 then prev.dialWatch = true end
 	end
+	if prev.dialWatch and u8(0x9740) ~= 0 then prev.dialWatch = false end
 	prev.phone, prev.phoneKey, prev.phoneCount, prev.phoneDigits = on, key, n, digits
 	if on then prev.phoneMode = mode end
 	if on then A.screenValue = (digits ~= '' and ('Number so far: ' .. digits .. '. ') or 'No digits yet. ') .. 'Key ' .. (key or '?') .. '.' end
