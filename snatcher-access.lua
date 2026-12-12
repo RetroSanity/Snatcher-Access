@@ -1194,6 +1194,10 @@ local function captions()
 end
 
 -- Shooting -----------------------------------------------------------------------------
+-- Each cell's target kind: 1 is an ordinary enemy, 2 a civilian. Bosses use other odd kinds
+-- for their different attacks (Lisa's head attacks are 3 and 7, her body 5), and every one of
+-- them hurts you if it is left, so all odd kinds count as enemies.
+local function is_enemy(kind) return kind % 2 == 1 and kind < 16 end
 local CELLS = {[0] = 'up left', 'up', 'up right', 'left', 'center', 'right', 'down left', 'down', 'down right'}
 local shot = {active = false, cells = {}, born = {}, life = nil}
 local dbg = nil
@@ -1233,7 +1237,7 @@ local function aim_assist(phase)
 	for c = 0, 8 do
 		local st = shot.cells[c] or 0
 		local kind, ph = math.floor(st / 16), st % 16
-		if kind == 1 and ph >= 1 and ph <= 4 and (not born or shot.born[c] < born) then best, born = c, shot.born[c] end
+		if is_enemy(kind) and ph >= 1 and ph <= 4 and (not born or shot.born[c] < born) then best, born = c, shot.born[c] end
 	end
 	if best then
 		local dir = AIM[best]
@@ -1255,7 +1259,7 @@ local function oldest_enemy()
 	for c = 0, 8 do
 		local st = shot.cells[c] or 0
 		local kind, ph = math.floor(st / 16), st % 16
-		if kind == 1 and ph >= 1 and ph <= 4 and (not born or shot.born[c] < born) then best, born = c, shot.born[c] end
+		if is_enemy(kind) and ph >= 1 and ph <= 4 and (not born or shot.born[c] < born) then best, born = c, shot.born[c] end
 	end
 	return best
 end
@@ -1336,24 +1340,24 @@ local function shooting()
 			local ph = st % 16
 			local oldkind = math.floor(old / 16)
 			-- A new target: state goes from empty (or another target) to an appearing phase.
-			if ph <= 2 and (old == 0 or oldkind ~= kind or (old % 16) >= 3) and (kind == 1 or kind == 2) then
+			if ph <= 2 and (old == 0 or oldkind ~= kind or (old % 16) >= 3) and (is_enemy(kind) or kind == 2) then
 				shot.born[c] = A.frame
-				local what = (kind == 1) and ('Enemy ' .. CELLS[c]) or ('Civilian ' .. CELLS[c] .. ", don't shoot")
+				local what = is_enemy(kind) and ('Enemy ' .. CELLS[c]) or ('Civilian ' .. CELLS[c] .. ", don't shoot")
 				if kind == 2 and A.beeps and audio then
 					audio.play('civilian', c)
 					shot.quietUntil = A.frame + 12
-				elseif kind == 1 and A.beeps and audio and shot.beaconCell and shot.beaconCell ~= c then
+				elseif is_enemy(kind) and A.beeps and audio and shot.beaconCell and shot.beaconCell ~= c then
 					-- the beacon is busy with an older enemy: one beep so you still hear where this one is
 					audio.play('enemy', c)
 				end
 				if A.voice then
 					-- Enemies cut in at once; civilians wait their turn so they never cut off an enemy.
-					say(what, kind == 1 and spoken == 0)
+					say(what, is_enemy(kind) and spoken == 0)
 					spoken = spoken + 1
 				end
 			-- Shot: an enemy passes through 6 to 7, a civilian jumps straight to 7.
-			elseif (ph == 7 and (old % 16) ~= 7 and (old % 16) ~= 6) or (ph == 6 and kind == 1) then
-				if kind == 1 then
+			elseif (ph == 7 and (old % 16) ~= 7 and (old % 16) ~= 6) or (ph == 6 and is_enemy(kind)) then
+				if is_enemy(kind) then
 					if A.beeps and audio then audio.kill(); shot.quietUntil = A.frame + 10 end
 				elseif kind == 2 then
 					say('You shot a civilian!')
@@ -1373,8 +1377,8 @@ function A.targets()
 	for c = 0, 8 do
 		local st = shot.cells[c] or 0
 		local kind, phase = math.floor(st / 16), st % 16
-		if (kind == 1 or kind == 2) and phase <= 4 then
-			list[#list + 1] = ((kind == 1) and 'enemy ' or 'civilian ') .. CELLS[c]
+		if (is_enemy(kind) or kind == 2) and phase <= 4 then
+			list[#list + 1] = (is_enemy(kind) and 'enemy ' or 'civilian ') .. CELLS[c]
 		end
 	end
 	local s = 'Life ' .. u8(0x892D) .. '. '
