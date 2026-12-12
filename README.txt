@@ -89,6 +89,9 @@ and press C. A short chime means you destroyed an enemy.
 Getting hit plays a buzz and says your life, like "Hit! Life 4". The start
 of each scene says which button fires, and "Shooting over" tells you when it
 ends, because some scenes go straight on into speech with no text.
+Bosses, like the snatcher at Freddy's apartment, attack from more than one
+spot (her head is "up", her body "center"). Every attack is spoken and
+aimed at like an enemy, and each one you leave hurts you, so keep firing.
 The Junker HQ shooting range uses the same nine spots, so practise there.
 
 VIDEOPHONE
