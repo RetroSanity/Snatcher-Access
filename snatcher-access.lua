@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.38
+-- Snatcher Access, version 0.39
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.
@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.38', frame = 0, hooks = {}}
+local A = {version = '0.39', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -607,10 +607,15 @@ local function message_pages(off)
 	if a < BANK or a >= 0x7FFF0 then return {off} end
 	local bytes = memory.read_bytes_as_array(a, math.min(1200, 0x80000 - a), D)
 	local pages = {off}
-	local wrap = u8(0x9745) == 6 or A.jordanScreen
-	-- Lines hold at least 28 characters (Mika's ID file has "criminals, but psychological" on
-	-- one line). If a page turns out longer or shorter, the reading corrects itself as it goes.
+	local jordan = u8(0x9745) == 6 or A.jordanScreen
+	local wrap = true
+	-- On Jordan's screen lines hold at least 28 characters (Mika's ID file has "criminals, but
+	-- psychological" on one line), 7 to a page. The usual text box under the picture uses a
+	-- proportional font, so a line holds roughly 33 characters (narrow letters let more in),
+	-- 6 to a page. If a page turns out longer, the rest is read when it finishes printing; if
+	-- shorter, the next page skips what was already read.
 	local W, L = 28, 7
+	if not jordan then W, L = 33, 6 end
 	local col, lines = 0, 1
 	local i, n = 1, #bytes
 	while i <= n do
@@ -731,6 +736,16 @@ local function read_page(start, pos, containing)
 		end
 		local rest = (pos <= start + 1) and pages or message_pages(pos)
 		from, stop, total = (pos <= start + 1) and start or pos, rest[2], n - 1 + #rest
+		-- Text the last page already read (it was guessed to fit there) is not read again.
+		if n > 1 and lp and lp.msg == start and lp.stop and from < lp.stop and (not stop or lp.stop < stop) then
+			local skip = lp.stop
+			while skip < start + 1200 do
+				local b = memory.read_u8(BANK + skip, D)
+				if b ~= 0xF6 and b ~= 0xF2 and b ~= 0x20 then break end
+				skip = skip + 1
+			end
+			from = skip
+		end
 	end
 	local t = text_at(from, stop and (stop - from) or 1200, true)
 	A.lastPage = {msg = start, from = from, stop = stop, n = n, total = total, extraDone = false}
@@ -808,7 +823,7 @@ local function dialogue()
 	-- If a page turns out to hold more than was read (the game fitted in another word or two),
 	-- the rest is read once the page has finished printing.
 	local lp = A.lastPage
-	if (st == 4 or st == 5) and prev.st ~= st and A.jordanScreen and lp and lp.msg == start and lp.stop and not lp.extraDone then
+	if (st == 4 or st == 5) and prev.st ~= st and lp and lp.msg == start and lp.stop and not lp.extraDone then
 		lp.extraDone = true
 		local p = u16(0x9746)
 		if p > lp.stop + 1 then
@@ -1286,11 +1301,19 @@ local function shooting()
 				local where = A.genesis_where and A.genesis_where(letter)
 				hint = ' Draw your blaster with ' .. (where or letter) .. '.'
 			end
-			say('Shooting! Life ' .. shot.life .. '.' .. (A.aim and ' Aim assist on.' or hint), false)
+			if A.aim then
+				local fire = BTN[0xF0][u8(0x78BA) + 1] or 'C'
+				local where = A.genesis_where and A.genesis_where(fire)
+				hint = ' Aim assist on. Fire with ' .. (where or fire) .. '.'
+			end
+			say('Shooting! Life ' .. shot.life .. '.' .. hint, false)
 			if not dbg then dbg = io.open(folder .. 'snatcher-shooting.log', 'a') end
 			if dbg then dbg:write(os.date('%H:%M:%S'), ' shooting start\n') end
 		else
 			if dbg then dbg:write(os.date('%H:%M:%S'), ' shooting end\n'); dbg:flush() end
+			-- Some scenes go straight on into speech with no text, so say that it is over.
+			local life = shot.life or 0
+			if life > 0 then say('Shooting over. Life ' .. life .. '.', false) end
 		end
 	end
 	if not on then return end

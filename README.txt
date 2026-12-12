@@ -1,4 +1,4 @@
-SNATCHER ACCESS, version 0.38
+SNATCHER ACCESS, version 0.39
 A screen reader mod for Snatcher (USA, Sega CD), played in the BizHawk emulator.
 It reads the game aloud so blind players can play it from start to finish.
 
@@ -86,13 +86,16 @@ so you only press C when you hear "Enemy". Your own D pad always overrides
 it, and it never aims at civilians. Without it: press A to draw, hold the D
 pad toward the target (both directions for corners, nothing for the center)
 and press C. A short chime means you destroyed an enemy.
-Getting hit plays a buzz and says your life, like "Hit! Life 4".
+Getting hit plays a buzz and says your life, like "Hit! Life 4". The start
+of each scene says which button fires, and "Shooting over" tells you when it
+ends, because some scenes go straight on into speech with no text.
 The Junker HQ shooting range uses the same nine spots, so practise there.
 
 VIDEOPHONE
 Use Metal Gear, Videophone, Call. Arrows move between keys and each key is
 spoken. C types a key and reads back the number so far. B deletes a digit.
-The call goes through as soon as you type a number the game knows.
+The call goes through as soon as you type a full number. A number that is
+not in service only shows a picture, so the mod says "Not in service".
 When a question needs a number typed (Katrina asks her father's age), the
 same number pad is used: type the digits, then press Start to answer.
 
@@ -103,7 +106,19 @@ apostrophe, delete, space and OK on the bottom row. The select button (C
 with the standard controls) types the key and reads back the name so far.
 Choose OK to search. Keys are spoken as soon as the cursor moves.
 The same keyboard is read when a question needs a word typed (at Gibson's
-house); there, press Start when the answer is complete.
+house, or Napoleon's password on the videophone); there, press Start when
+the answer is complete.
+
+MONTAGE
+When you build a montage on Jordan, each face shape, eyes, nose, mouth and
+hair style is only a picture, so the mod describes it after its name, for
+example "Nose 1, small, sharply pointed nose, 1 of 6".
+
+PICTURES WITH INFORMATION
+A few things the game only shows as pictures are added to what Metal Gear
+says. Looking at Alton Plaza's advertising display tells you the videophone
+numbers on its adverts (Plato's Cavern is 69-1170). Gibson's floppy disk is
+read out in full.
 
 LONG MENUS
 Menus with more choices than fit on screen, like Jordan's fact file, turn
