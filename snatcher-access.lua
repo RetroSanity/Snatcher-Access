@@ -752,6 +752,8 @@ local PICTURE_NOTES = {
 	{'There are advertisements on all the buildings', 'The big screen cycles through adverts. Two show videophone numbers: Plato\'s Cavern, 69-1170, and Konami, 34-5678.'},
 }
 local function with_notes(t)
+	-- Sounds are written <<sniff, sniff>>; the brackets would be read out as symbols.
+	t = t:gsub('<<%s*', ''):gsub('%s*>>', '')
 	for _, n in ipairs(PICTURE_NOTES) do
 		if t:find(n[1], 1, true) then return t .. ' ' .. n[2] end
 	end
