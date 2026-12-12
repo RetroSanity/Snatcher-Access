@@ -865,6 +865,40 @@ local function menu_index(items)
 	return found
 end
 
+-- Jordan's montage: each part is only a picture, so each choice is described.
+local MONTAGE = {
+	['Shape 1'] = 'smooth oval face with soft, rounded cheeks',
+	['Shape 2'] = 'long face narrowing to a small chin, with deep lines down the cheeks',
+	['Shape 3'] = 'oval face with sharp cheekbones and hollow, sunken cheeks',
+	['Shape 4'] = 'broad face with heavy jowls and a wide chin',
+	['Shape 5'] = 'wide cheekbones tapering to a narrow, pointed chin',
+	['Shape 6'] = 'big square face with a broad, flat jaw',
+	['Eyes 1'] = 'heavy-lidded, sleepy eyes under arched brows',
+	['Eyes 2'] = 'a thin, straight visor over the eyes',
+	['Eyes 3'] = 'sharply slanted brows angled down in an angry look',
+	['Eyes 4'] = 'small, mild eyes with thin brows',
+	['Eyes 5'] = 'big round glasses',
+	['Eyes 6'] = 'thick, low brows over narrow, glaring eyes',
+	['Nose 1'] = 'small, sharply pointed nose',
+	['Nose 2'] = 'wide, flat nose with visible nostrils',
+	['Nose 3'] = 'round, bulbous nose',
+	['Nose 4'] = 'broad nose with flared nostrils',
+	['Nose 5'] = 'large nose with big nostrils showing',
+	['Nose 6'] = 'short, stubby nose',
+	['Mouth 1'] = 'small, round mouth',
+	['Mouth 2'] = 'thin, smiling curve',
+	['Mouth 3'] = 'thin, tight lips',
+	['Mouth 4'] = 'full, thick lips',
+	['Mouth 5'] = 'open mouth showing teeth',
+	['Mouth 6'] = 'wide mouth with clenched teeth',
+	['Hair Style 1'] = 'thin, receding hair with a high bald forehead',
+	['Hair Style 2'] = 'swept back to the collar, with a deep V-shaped widow\'s peak',
+	['Hair Style 3'] = 'big, bouffant quiff',
+	['Hair Style 4'] = 'short and neat, with a slight peak',
+	['Hair Style 5'] = 'slicked straight back in combed lines',
+	['Hair Style 6'] = 'flat, helmet-like cut',
+}
+
 local function menus()
 	local active = u8(0x788D) == 1 and not A.keyboardActive
 	if not active then
@@ -882,7 +916,9 @@ local function menus()
 	-- The Metal Gear menu has Mod settings added after its last item.
 	local total = #items
 	for _, it in ipairs(items) do if it == 'Videophone' then total = total + 1 end end
-	local line = items[cur + 1] .. ', ' .. (cur + 1) .. ' of ' .. total
+	local label = items[cur + 1]
+	if MONTAGE[label] then label = label .. ', ' .. MONTAGE[label] end
+	local line = label .. ', ' .. (cur + 1) .. ' of ' .. total
 	if A.modMenuOpen then prev.menuActive = true; return end
 	-- When a paged menu turns the page, the cursor, page number and highlighted text change on
 	-- different frames, so a paged menu's choice is only read once it has held for a few frames.
