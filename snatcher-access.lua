@@ -610,12 +610,13 @@ local function message_pages(off)
 	local jordan = u8(0x9745) == 6 or A.jordanScreen
 	local wrap = true
 	-- On Jordan's screen lines hold at least 28 characters (Mika's ID file has "criminals, but
-	-- psychological" on one line), 7 to a page. The usual text box under the picture uses a
-	-- proportional font, so a line holds roughly 33 characters (narrow letters let more in),
-	-- 6 to a page. If a page turns out longer, the rest is read when it finishes printing; if
-	-- shorter, the next page skips what was already read.
+	-- psychological" on one line), 7 to a page. The usual text box under the picture never
+	-- wraps by itself: every line of the game's script ends in a line break (F2), and lines run
+	-- up to about 38 letters in the proportional font, so only the breaks are counted there,
+	-- 6 lines to a page. If a page turns out longer, the rest is read when it finishes
+	-- printing; if shorter, the next page skips what was already read.
 	local W, L = 28, 7
-	if not jordan then W, L = 33, 6 end
+	if not jordan then W, L = 1000, 6 end
 	local col, lines = 0, 1
 	local i, n = 1, #bytes
 	while i <= n do
