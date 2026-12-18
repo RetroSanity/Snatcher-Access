@@ -95,6 +95,12 @@ Bosses, like the snatcher at Freddy's apartment, attack from more than one
 spot (her head is "up", her body "center"). Every attack is spoken and
 aimed at like an enemy, and each one you leave hurts you, so keep firing.
 The Junker HQ shooting range uses the same nine spots, so practise there.
+At the end of Act 2 the Chief holds Mika hostage, chained in the middle with
+her arms out. Shoot only where you hear "Enemy". "Civilian" is Mika, and
+"Chief behind Mika, left" (or right) means he is leaning out behind her arm:
+a shot there hits her and costs you two lives. While your blaster points at
+her he shoots you, so with aim assist on, aim rests in a corner when nothing
+is showing. Without aim assist, hold a corner direction between shots.
 
 VIDEOPHONE
 Use Metal Gear, Videophone, Call. Arrows move between keys and each key is

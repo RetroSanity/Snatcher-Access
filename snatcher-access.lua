@@ -1240,6 +1240,20 @@ end
 local function is_enemy(kind) return kind % 2 == 1 and kind < 16 end
 local CELLS = {[0] = 'up left', 'up', 'up right', 'left', 'center', 'right', 'down left', 'down', 'down right'}
 local shot = {active = false, cells = {}, born = {}, life = nil}
+-- At the end of Act 2 the Chief hides behind Mika, who is chained in the middle. Whenever your
+-- blaster is out and pointed anywhere in her column, he shoots you several times a second, so
+-- the scene is recognised (by a line in its text bank) to warn you and to keep aim off her.
+local HOSTAGE_MARK = "I'll get the bastard for"
+local function hostage_scene()
+	local bytes = memory.read_bytes_as_array(BANK, 0x2000, D)
+	local parts = {}
+	for i = 1, #bytes, 2048 do parts[#parts + 1] = string.char(table.unpack(bytes, i, math.min(i + 2047, #bytes))) end
+	return table.concat(parts):find(HOSTAGE_MARK, 1, true) ~= nil
+end
+-- In that scene the Chief also leans out from behind Mika's arms (kind 3, left or right):
+-- a shot there hits her and costs you two lives, so it is not a target.
+local function shielded(kind) return shot.hostage and kind == 3 end
+local function foe(kind) return is_enemy(kind) and not shielded(kind) end
 local dbg = nil
 
 -- Directions that point the blaster at each grid cell (nothing held means the center).
@@ -1262,12 +1276,42 @@ local function press(buttons)
 	pcall(joypad.set, t)
 end
 
+-- Where aim rests when there is nothing to shoot: the middle, unless a civilian is in the
+-- middle column. Then it rests on the last enemy's spot, or on the left or right, so the
+-- blaster never points at them. With Mika chained up at the end of Act 2 it rests in a corner.
+local function rest_cell()
+	local busy = {}
+	for c = 0, 8 do
+		local st = shot.cells[c] or 0
+		if math.floor(st / 16) == 2 and st % 16 <= 4 then busy[c % 3] = true end
+	end
+	if shot.hostage then
+		-- Mika fills the middle column and her arms reach the middle row: rest in a corner.
+		local last = shot.lastAim
+		if last == 0 or last == 2 or last == 6 or last == 8 then return last end
+		return 6
+	end
+	if not busy[1] then return nil end
+	local last = shot.lastAim
+	if last and not busy[last % 3] then return last end
+	if not busy[0] then return 3 end
+	if not busy[2] then return 5 end
+	return nil
+end
+local function aim_at(c, extra)
+	local dir = c and AIM[c] or {}
+	local t = {Up = dir.Up or false, Down = dir.Down or false, Left = dir.Left or false, Right = dir.Right or false}
+	if extra then t[extra] = true end
+	press(t)
+	aimHeld = {Up = dir.Up, Down = dir.Down, Left = dir.Left, Right = dir.Right}
+end
 local function aim_assist(phase)
 	if not A.aim or phase ~= 2 then aimHeld = {}; return end
 	-- Draw the blaster once at the start of each scene (whichever button Options gives "draw").
 	if u8(0x80E1) == 0 and (shot.drawTries or 0) < 3 and A.frame >= (shot.drawAt or 0) then
 		local letter = BTN[0xEC][u8(0x78BA) + 1] or 'A'
-		press({[letter] = true})
+		local rest = not player_aiming() and rest_cell()
+		if rest then aim_at(rest, letter) else press({[letter] = true}) end
 		shot.drawTries = (shot.drawTries or 0) + 1
 		shot.drawAt = A.frame + 20
 		return
@@ -1277,14 +1321,14 @@ local function aim_assist(phase)
 	for c = 0, 8 do
 		local st = shot.cells[c] or 0
 		local kind, ph = math.floor(st / 16), st % 16
-		if is_enemy(kind) and ph >= 1 and ph <= 4 and (not born or shot.born[c] < born) then best, born = c, shot.born[c] end
+		if foe(kind) and ph >= 1 and ph <= 4 and (not born or shot.born[c] < born) then best, born = c, shot.born[c] end
 	end
 	if best then
-		local dir = AIM[best]
-		press({Up = dir.Up or false, Down = dir.Down or false, Left = dir.Left or false, Right = dir.Right or false})
-		aimHeld = {Up = dir.Up, Down = dir.Down, Left = dir.Left, Right = dir.Right}
+		shot.lastAim = best
+		aim_at(best)
 	else
-		aimHeld = {}
+		local rest = rest_cell()
+		if rest then aim_at(rest) else aimHeld = {} end
 	end
 end
 
@@ -1299,7 +1343,7 @@ local function oldest_enemy()
 	for c = 0, 8 do
 		local st = shot.cells[c] or 0
 		local kind, ph = math.floor(st / 16), st % 16
-		if is_enemy(kind) and ph >= 1 and ph <= 4 and (not born or shot.born[c] < born) then best, born = c, shot.born[c] end
+		if foe(kind) and ph >= 1 and ph <= 4 and (not born or shot.born[c] < born) then best, born = c, shot.born[c] end
 	end
 	return best
 end
@@ -1334,11 +1378,12 @@ local function shooting()
 	if on ~= shot.active then
 		if not on and shot.active then check_life() end   -- the last hit can land as the scene ends
 		shot.active = on
-		shot.cells, shot.born = {}, {}
+		shot.cells, shot.born, shot.lastAim = {}, {}, nil
 		shot.drawTries, shot.drawAt, shot.drawn = nil, nil, nil
 		shot.beaconCell, shot.beaconNext, shot.quietUntil = nil, nil, nil
 		if on then
 			shot.life = u8(0x892D)
+			shot.hostage = hostage_scene()
 			local hint = ''
 			if not A.aim and u8(0x80E1) ~= 1 then
 				-- Without aim assist nothing draws the blaster for you, so say which button does.
@@ -1350,6 +1395,10 @@ local function shooting()
 				local fire = BTN[0xF0][u8(0x78BA) + 1] or 'C'
 				local where = A.genesis_where and A.genesis_where(fire)
 				hint = ' Aim assist on. Fire with ' .. (where or fire) .. '.'
+			end
+			if shot.hostage then
+				hint = hint .. (A.aim and ' Mika is chained in the middle. Shoot only where you hear Enemy: when the Chief leans out from behind her, a shot hits her and costs you two lives. Aim assist keeps your aim off her.'
+					or ' Mika is chained in the middle with her arms out. Shoot only where you hear Enemy, and keep your aim in a corner otherwise: while you point at her the Chief shoots you, and a shot that hits her costs you two lives.')
 			end
 			say('Shooting! Life ' .. shot.life .. '.' .. hint, false)
 			if not dbg then dbg = io.open(folder .. 'snatcher-shooting.log', 'a') end
@@ -1380,24 +1429,28 @@ local function shooting()
 			local ph = st % 16
 			local oldkind = math.floor(old / 16)
 			-- A new target: state goes from empty (or another target) to an appearing phase.
-			if ph <= 2 and (old == 0 or oldkind ~= kind or (old % 16) >= 3) and (is_enemy(kind) or kind == 2) then
+			if ph <= 2 and (old == 0 or oldkind ~= kind or (old % 16) >= 3) and (foe(kind) or kind == 2 or shielded(kind)) then
 				shot.born[c] = A.frame
-				local what = is_enemy(kind) and ('Enemy ' .. CELLS[c]) or ('Civilian ' .. CELLS[c] .. ", don't shoot")
-				if kind == 2 and A.beeps and audio then
+				local what = foe(kind) and ('Enemy ' .. CELLS[c])
+					or shielded(kind) and ('Chief behind Mika, ' .. CELLS[c] .. ", don't shoot")
+					or ('Civilian ' .. CELLS[c] .. ", don't shoot")
+				if (kind == 2 or shielded(kind)) and A.beeps and audio then
 					audio.play('civilian', c)
 					shot.quietUntil = A.frame + 12
-				elseif is_enemy(kind) and A.beeps and audio and shot.beaconCell and shot.beaconCell ~= c then
+				elseif foe(kind) and A.beeps and audio and shot.beaconCell and shot.beaconCell ~= c then
 					-- the beacon is busy with an older enemy: one beep so you still hear where this one is
 					audio.play('enemy', c)
 				end
 				if A.voice then
 					-- Enemies cut in at once; civilians wait their turn so they never cut off an enemy.
-					say(what, is_enemy(kind) and spoken == 0)
+					say(what, foe(kind) and spoken == 0)
 					spoken = spoken + 1
 				end
 			-- Shot: an enemy passes through 6 to 7, a civilian jumps straight to 7.
-			elseif (ph == 7 and (old % 16) ~= 7 and (old % 16) ~= 6) or (ph == 6 and is_enemy(kind)) then
-				if is_enemy(kind) then
+			elseif (ph == 7 and (old % 16) ~= 7 and (old % 16) ~= 6) or (ph == 6 and (foe(kind) or shielded(kind))) then
+				if shielded(kind) then
+					say('You hit Mika!')
+				elseif foe(kind) then
 					if A.beeps and audio then audio.kill(); shot.quietUntil = A.frame + 10 end
 				elseif kind == 2 then
 					say('You shot a civilian!')
@@ -1566,8 +1619,8 @@ function A.targets()
 	for c = 0, 8 do
 		local st = shot.cells[c] or 0
 		local kind, phase = math.floor(st / 16), st % 16
-		if (is_enemy(kind) or kind == 2) and phase <= 4 then
-			list[#list + 1] = (is_enemy(kind) and 'enemy ' or 'civilian ') .. CELLS[c]
+		if (foe(kind) or kind == 2 or shielded(kind)) and phase <= 4 then
+			list[#list + 1] = (foe(kind) and 'enemy ' or shielded(kind) and 'Chief behind Mika ' or 'civilian ') .. CELLS[c]
 		end
 	end
 	local s = 'Life ' .. u8(0x892D) .. '. '
