@@ -1,4 +1,4 @@
-SNATCHER ACCESS, version 0.39
+SNATCHER ACCESS, version 0.40
 A screen reader mod for Snatcher (USA, Sega CD), played in the BizHawk emulator.
 It reads the game aloud so blind players can play it from start to finish.
 
@@ -68,6 +68,8 @@ title choice, the investigation files, and every Options setting. Save slots,
 the computer Jordan, and the game over menu.
 Picture words in the opening: the dedication, place and date captions, the
 cast and staff credits, and the Junker Headquarters caption.
+In the hospital morgue, the faces that Metal Gear rebuilds from the skulls
+are named one by one, because they are only shown as pictures.
 Voiced scenes have no text in this version of the game, so the mod stays
 quiet while the actors speak.
 

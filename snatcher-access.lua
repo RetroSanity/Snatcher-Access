@@ -22,7 +22,7 @@
 --                    3-5 leaving, 7 destroyed)
 --   0x7897/0x7899    system screen (0/2 backup RAM choice, 9/2 title, 0B options)
 
-local A = {version = '0.39', frame = 0, hooks = {}}
+local A = {version = '0.40', frame = 0, hooks = {}}
 local source = debug.getinfo(1, 'S').source:sub(2)
 local folder = source:match('^(.*[/\\])')
 if not folder then
@@ -1187,8 +1187,32 @@ local HASH_LEN = 0xE000 + 28 * 128
 local hashOK = memory.hash_region and pcall(memory.hash_region, 0, HASH_LEN, 'VRAM')
 local lastMapHash = nil
 note('Screen change check: ' .. (hashOK and 'on' or 'unavailable, using the slower check'))
+-- The morgue reconstruction (Act 2) has no text: the faces are only drawn. The monitor
+-- screen keeps one fingerprint while each face is rebuilt; when it is left, the face that
+-- was shown is named. Faces always come in this order. It only starts straight after
+-- Gillian asks for the reconstruction, so no other screen can set it off.
+local RECON_FP = 2878674126
+local RECON_FACES = {
+	'Freddy Nielsen, the taxi driver',
+	'Lisa Nielsen, his wife',
+	'Chin Shu Oh, the director of Queens Hospital',
+	'Benson Cunningham, the Junker chief',
+}
+local function reconstruction(fp)
+	if fp == RECON_FP and not prev.reconN and last_message:find('reconstruction thing', 1, true) then
+		prev.reconN = 0
+		say('On the monitor, Metal Gear rebuilds the faces of the victims from their skulls, one at a time.', false)
+	elseif prev.caption == RECON_FP and fp ~= RECON_FP and prev.reconN then
+		prev.reconN = prev.reconN + 1
+		local who = RECON_FACES[prev.reconN]
+		if who then say('Face ' .. prev.reconN .. ' of ' .. #RECON_FACES .. ' is ' .. who .. '.', false) end
+	end
+end
 local function captions()
-	if not vramOK or A.frame % 8 ~= 0 or u8(0x78E9) ~= 0 or u8(0x788D) == 1 then return end
+	if not vramOK or A.frame % 8 ~= 0 then return end
+	-- A command menu ends any reconstruction, so it can be watched again from the start.
+	if u8(0x788D) == 1 then prev.reconN = nil end
+	if u8(0x78E9) ~= 0 or u8(0x788D) == 1 then return end
 	if hashOK then
 		local h = memory.hash_region(0, HASH_LEN, 'VRAM')
 		if h == lastMapHash then return end
@@ -1197,6 +1221,7 @@ local function captions()
 	local ok, fp = pcall(caption_fingerprint)
 	if not ok then return end
 	if fp ~= prev.caption then
+		reconstruction(fp)
 		prev.caption = fp
 		local text = CAPTIONS[fp]
 		if text and text ~= prev.captionText then
