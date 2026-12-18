@@ -762,6 +762,15 @@ local function read_page(start, pos, containing)
 end
 
 -- Things the game only shows as pictures, added after the message that goes with them.
+-- True when the current scene's text bank holds this text (lines can break anywhere, so
+-- keep it short enough to sit on one line).
+local function bank_has(text)
+	local bytes = memory.read_bytes_as_array(BANK, 0x2000, D)
+	local parts = {}
+	for i = 1, #bytes, 2048 do parts[#parts + 1] = string.char(table.unpack(bytes, i, math.min(i + 2047, #bytes))) end
+	return table.concat(parts):find(text, 1, true) ~= nil
+end
+local HOSTAGE_MARK = "I'll get the bastard for"   -- Junker HQ at the end of Act 2
 local PICTURE_NOTES = {
 	-- Alton Plaza: the big advertising screen. Plato's Cavern's number is needed to find the
 	-- mask shop, and is only ever shown here.
@@ -770,6 +779,10 @@ local PICTURE_NOTES = {
 local function with_notes(t)
 	-- Sounds are written <<sniff, sniff>>; the brackets would be read out as symbols.
 	t = t:gsub('<<%s*', ''):gsub('%s*>>', '')
+	-- "ACT 2 END" is only drawn, just before this question.
+	if t:find('Would you like to save what has happened up to this point', 1, true) then
+		return (bank_has(HOSTAGE_MARK) and 'Act 2 end. ' or 'End of the act. ') .. t
+	end
 	for _, n in ipairs(PICTURE_NOTES) do
 		if t:find(n[1], 1, true) then return t .. ' ' .. n[2] end
 	end
@@ -1243,13 +1256,7 @@ local shot = {active = false, cells = {}, born = {}, life = nil}
 -- At the end of Act 2 the Chief hides behind Mika, who is chained in the middle. Whenever your
 -- blaster is out and pointed anywhere in her column, he shoots you several times a second, so
 -- the scene is recognised (by a line in its text bank) to warn you and to keep aim off her.
-local HOSTAGE_MARK = "I'll get the bastard for"
-local function hostage_scene()
-	local bytes = memory.read_bytes_as_array(BANK, 0x2000, D)
-	local parts = {}
-	for i = 1, #bytes, 2048 do parts[#parts + 1] = string.char(table.unpack(bytes, i, math.min(i + 2047, #bytes))) end
-	return table.concat(parts):find(HOSTAGE_MARK, 1, true) ~= nil
-end
+local function hostage_scene() return bank_has(HOSTAGE_MARK) end
 -- In that scene the Chief also leans out from behind Mika's arms (kind 3, left or right):
 -- a shot there hits her and costs you two lives, so it is not a target.
 local function shielded(kind) return shot.hostage and kind == 3 end
