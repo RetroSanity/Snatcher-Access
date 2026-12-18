@@ -97,8 +97,15 @@ The Junker HQ shooting range uses the same nine spots, so practise there.
 VIDEOPHONE
 Use Metal Gear, Videophone, Call. Arrows move between keys and each key is
 spoken. C types a key and reads back the number so far. B deletes a digit.
-The call goes through as soon as you type a full number. A number that is
-not in service only shows a picture, so the mod says "Not in service".
+A number the game knows dials as soon as you type its 6th digit. If 6
+digits do nothing, the mod tells you the number is not listed: press B to
+fix it, or type 4 more keys to dial it anyway. A number that is not in
+service only shows a picture, so the mod says "Not in service".
+The pad has no hang-up key: once it is open, the only way to close it is
+to dial. To give up on a call, type any 10 keys; that number is not in
+service and you are taken back to where you were.
+The pad starts on 0 each time. Its layout is 1 2 3, 4 5 6, 7 8 9, then
+star, 0, hash.
 When a question needs a number typed (Katrina asks her father's age), the
 same number pad is used: type the digits, then press Start to answer.
 
@@ -109,8 +116,20 @@ apostrophe, delete, space and OK on the bottom row. The select button (C
 with the standard controls) types the key and reads back the name so far.
 Choose OK to search. Keys are spoken as soon as the cursor moves.
 The same keyboard is read when a question needs a word typed (at Gibson's
-house, or Napoleon's password on the videophone); there, press Start when
+house, the hospital list at Gillian's apartment, Napoleon's password on the
+videophone, or naming the patient at Outer Heaven); there, press Start when
 the answer is complete.
+
+DARK ROOMS
+In a dark room Metal Gear turns on a light (Use Metal Gear, Turn On Light).
+Look and Investigate then act on whatever is in the middle of the beam.
+Hold B and use the direction pad to move the beam; without B the pad moves
+through the commands as usual. As the beam moves the mod names what it is
+on, for example "The vase", "Edge of the drawer, not in the middle of the
+beam", "Between two things" or "Nothing". Press L, or the right bumper, to
+hear what the beam is on and the direction of everything else in the room,
+nearest first, such as "The drawer: a little down and right". The beam is
+quick, so tap the direction while holding B to make small moves.
 
 MONTAGE
 When you build a montage on Jordan, each face shape, eyes, nose, mouth and
@@ -166,7 +185,8 @@ These are the defaults; change them in Mod settings, Controls.
 R, or left bumper: repeat the last thing said.
 T, or the Xbox B button: read the current message again.
 M: read the whole menu or the current choice on special screens.
-L, or right bumper: life and targets in a shooting scene.
+L, or right bumper: life and targets in a shooting scene, or where things
+are in a dark room.
 V: spoken target positions on or off.
 B: target sounds on or off.
 G: aim assist on or off.

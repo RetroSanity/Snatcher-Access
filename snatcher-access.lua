@@ -1078,14 +1078,29 @@ local function phone()
 		if mode == 13 then
 			say('Number pad. Arrows choose a key, ' .. sel .. ' types it, ' .. del .. ' deletes, and Start enters the answer. Key ' .. (key or '?') .. '.', false)
 		else
-			say('Dial a number. Arrows choose a key, ' .. sel .. ' types it, ' .. del .. ' deletes. The call goes through as soon as the number is complete. Key ' .. (key or '?') .. '.', false)
+			say('Dial a number. Arrows choose a key, ' .. sel .. ' types it, ' .. del .. ' deletes. A listed number dials as soon as its 6th digit is typed. The pad cannot be closed without dialling: to give up, type 10 keys. Key ' .. (key or '?') .. '.', false)
 		end
 	elseif on then
+		-- A number the game knows dials as soon as its 6th digit is typed. Any other number
+		-- stays on the pad until all 10 keys are typed, which would otherwise look like nothing
+		-- happening.
+		if mode == 10 and n == 6 and (prev.phoneCount or 0) ~= 6 and prev.phoneSixAt == nil then prev.phoneSixAt = A.frame end
+		if mode == 10 and n == 6 and prev.phoneSixAt and A.frame - prev.phoneSixAt >= 45 then
+			prev.phoneSixAt = false
+			say('That number is not listed, so it has not dialled. ' .. del .. ' deletes digits; 4 more keys dial it anyway, which is also the only way to close the pad.', false)
+		end
+		if n ~= 6 then prev.phoneSixAt = nil end
 		if n > (prev.phoneCount or 0) then say('Number: ' .. digits)
 		elseif n < (prev.phoneCount or 0) then say(n == 0 and 'Deleted. No digits.' or ('Deleted. ' .. digits))
 		elseif key ~= prev.phoneKey then say(key or '?') end
 	elseif prev.phone and (prev.phoneCount or 0) > 0 then
-		say((prev.phoneMode == 13 and 'Entered ' or 'Dialling ') .. prev.phoneDigits .. '.')
+		-- The videophone dials on the key that completes 6 or 10 digits, before that key can be
+		-- read from the number, so it is added from the key the cursor was on.
+		local digits = prev.phoneDigits
+		if prev.phoneMode == 10 and (prev.phoneCount == 5 or prev.phoneCount == 9) and prev.phoneKey then
+			digits = digits .. ' ' .. prev.phoneKey
+		end
+		say((prev.phoneMode == 13 and 'Entered ' or 'Dialling ') .. digits .. '.')
 		-- A number not in service only shows a picture and goes back to the Call menu. Any call
 		-- that connects or rings out shows text first.
 		if prev.phoneMode == 10 then prev.dialWatch = true end
@@ -1371,7 +1386,156 @@ local function shooting()
 	aim_assist(phase)
 end
 
+-- Dark rooms ---------------------------------------------------------------------------
+-- In a dark room Metal Gear's light is moved by holding B with the direction pad, and Look and
+-- Investigate act on whatever is in the middle of the beam, which is hard to aim blind. The
+-- beam's place is at 0x96D0 (x) and 0x96D4 (y), signed 16.16, x -71 to 68 and y -39 to 36,
+-- and 0x79FE is 1 while the light is on. The game turns the place into a cell of a 36 by 20
+-- grid (code found by its first instructions, move.w $96D0,d0 / addi.w #$48,d0); a grid byte
+-- of 0 is nothing, 8 the edge of something, 9 between two things, and any other a thing.
+local LIGHT_SIG = {0x30, 0x39, 0x00, 0x00, 0x96, 0xD0, 0x06, 0x40, 0x00, 0x48}
+-- Names of the things in rooms checked in play, by a hash of their grid.
+local LIGHT_ROOMS = {
+	[0xA675C10E] = {'the picture on the wall', 'the desk', 'the drawer', 'the vase', 'the rails on the floor', 'the monitor', 'the whiteboard'},
+}
+local light = {code = nil, scanned = false, active = false}
+local function light_code()
+	if light.code then
+		local ok, b = pcall(memory.read_bytes_as_array, light.code, #LIGHT_SIG, D)
+		if ok then
+			local same = true
+			for i = 1, #LIGHT_SIG do if b[i] ~= LIGHT_SIG[i] then same = false; break end end
+			if same then return light.code end
+		end
+		light.code = nil
+	end
+	-- Searched once each time the light comes on, as the search takes a moment.
+	if light.scanned then return nil end
+	light.scanned = true
+	local ok, mem = pcall(memory.read_bytes_as_array, 0x8000, 0x18000, D)
+	if not ok then return nil end
+	for i = 1, #mem - 40 do
+		if mem[i] == 0x30 and mem[i + 4] == 0x96 and mem[i + 5] == 0xD0 then
+			local same = true
+			for j = 1, #LIGHT_SIG do if mem[i + j - 1] ~= LIGHT_SIG[j] then same = false; break end end
+			if same then light.code = 0x8000 + i - 1; return light.code end
+		end
+	end
+	return nil
+end
+local function light_grid(code)
+	-- The grid lookup follows: mulu.w #width,d0 / lea grid,a0.
+	local at = code + 0x38
+	if u16(at) ~= 0xC0FC or u16(at + 4) ~= 0x41F9 then return nil end
+	local width, addr = u16(at + 2), memory.read_u32_be(at + 6, D)
+	if width ~= 36 or addr <= 0 or addr >= 0x80000 then return nil end
+	local ok, g = pcall(memory.read_bytes_as_array, addr, width * 20, D)
+	if not ok then return nil end
+	local h = 0
+	for i = 1, #g do h = (h * 31 + g[i]) & 0xFFFFFFFF end
+	return g, h
+end
+local function light_name(id)
+	if id == 0 then return 'nothing' end
+	if id == 9 then return 'between two things' end
+	local names = LIGHT_ROOMS[light.hash]
+	return names and names[id] or ('thing ' .. id)
+end
+local function light_cell()
+	local x = memory.read_s16_be(0x96D0, D)
+	local y = memory.read_s16_be(0x96D4, D)
+	local col = math.max(0, math.min(35, (x + 0x48) // 4))
+	local row = math.max(0, math.min(19, (y + 0x28) // 4))
+	return col, row, light.grid[row * 36 + col + 1] or 0
+end
+-- Where each thing is: the middle of its cells.
+local function light_things()
+	local sum = {}
+	for i, id in ipairs(light.grid) do
+		if id ~= 0 and id ~= 8 and id ~= 9 and id < 0x10 then
+			local s = sum[id] or {n = 0, c = 0, r = 0}
+			s.n, s.c, s.r = s.n + 1, s.c + (i - 1) % 36, s.r + (i - 1) // 36
+			sum[id] = s
+		end
+	end
+	local list = {}
+	for id, s in pairs(sum) do
+		if s.n >= 4 then list[#list + 1] = {id = id, c = s.c / s.n, r = s.r / s.n} end
+	end
+	return list
+end
+local function direction(dc, dr)
+	local parts = {}
+	local far = math.sqrt(dc * dc + dr * dr)
+	if dr <= -1.5 then parts[#parts + 1] = 'up' elseif dr >= 1.5 then parts[#parts + 1] = 'down' end
+	if dc <= -1.5 then parts[#parts + 1] = 'left' elseif dc >= 1.5 then parts[#parts + 1] = 'right' end
+	if #parts == 0 then return 'here' end
+	local s = table.concat(parts, ' and ')
+	if far < 6 then s = 'a little ' .. s elseif far > 18 then s = 'far ' .. s end
+	return s
+end
+local function nearest_thing(col, row)
+	local best, bestD = nil, nil
+	for _, t in ipairs(light_things()) do
+		local d = (t.c - col) ^ 2 + (t.r - row) ^ 2
+		if not bestD or d < bestD then best, bestD = t, d end
+	end
+	return best
+end
+local function light_here(col, row, id)
+	if id == 8 then
+		local t = nearest_thing(col, row)
+		return 'Edge of ' .. (t and light_name(t.id) or 'something') .. ', not in the middle of the beam'
+	end
+	return id == 0 and 'Nothing' or (light_name(id):gsub('^%l', string.upper))
+end
+function A.light_hint()
+	local col, row, id = light_cell()
+	local list = light_things()
+	for _, t in ipairs(list) do t.d = (t.c - col) ^ 2 + (t.r - row) ^ 2 end
+	table.sort(list, function(a, b) return a.d < b.d end)
+	local parts = {'Beam on ' .. light_here(col, row, id):gsub('^%u', string.lower) .. '.'}
+	for _, t in ipairs(list) do
+		if t.id ~= id then parts[#parts + 1] = light_name(t.id):gsub('^%l', string.upper) .. ': ' .. direction(t.c - col, t.r - row) .. '.' end
+	end
+	return table.concat(parts, ' ')
+end
+local function flashlight()
+	if u16(0x79FE) ~= 1 then light.scanned = false end
+	local on = u16(0x79FE) == 1 and light_code() ~= nil
+	local grid, hash
+	if on then grid, hash = light_grid(light.code) end
+	if not grid then
+		if light.active then light.active = false; light.cell = nil end
+		return
+	end
+	light.grid, light.hash = grid, hash
+	if not light.active then
+		light.active = true
+		light.cell, light.pending, light.told = nil, nil, false
+	end
+	-- Only while a command menu is up: that is when the beam can move.
+	if u8(0x788D) ~= 1 or u8(0x9740) ~= 0 then return end
+	if not light.told then
+		light.told = true
+		say(A.light_intro(), false)
+	end
+	local col, row, id = light_cell()
+	local key = id == 8 and ('8:' .. (nearest_thing(col, row) or {id = 0}).id) or tostring(id)
+	if key ~= light.cell then
+		-- Wait until the beam has rested on the new spot for a few frames.
+		if light.pending ~= key then light.pending, light.pendingAt = key, A.frame end
+		if A.frame - light.pendingAt >= 4 then
+			light.cell = key
+			say(light_here(col, row, id) .. '.')
+		end
+	else
+		light.pending = nil
+	end
+end
+
 function A.targets()
+	if light.active then return A.light_hint() end
 	if not shot.active then return 'Not in a shooting scene.' end
 	local list = {}
 	for c = 0, 8 do
@@ -1430,7 +1594,7 @@ local ACTIONS = {
 	{id = 'repeat', name = 'Repeat last speech', key = 'R', pad = 'X1 LeftShoulder'},
 	{id = 'reread', name = 'Read the current message again', key = 'T', pad = 'X1 B'},
 	{id = 'menu', name = 'Read the whole menu', key = 'M', pad = 'none'},
-	{id = 'life', name = 'Life and targets', key = 'L', pad = 'X1 RightShoulder'},
+	{id = 'life', name = 'Life and targets, or where things are in a dark room', key = 'L', pad = 'X1 RightShoulder'},
 	{id = 'voice', name = 'Target speech on or off', key = 'V', pad = 'none'},
 	{id = 'beeps', name = 'Target sounds on or off', key = 'B', pad = 'none'},
 	{id = 'aim', name = 'Aim assist on or off', key = 'G', pad = 'none'},
@@ -1505,6 +1669,14 @@ local function pad_held(btn)
 end
 local function select_button() return BTN[0xF0][u8(0x78BA) + 1] or 'C' end
 local function cancel_button() return BTN[0xEE][u8(0x78BA) + 1] or 'B' end
+function A.light_intro()
+	local where = {}
+	local k, pd = bind_name('key', 'life'), bind_name('pad', 'life')
+	if k ~= 'not set' then where[#where + 1] = k end
+	if pd ~= 'not set' then where[#where + 1] = pd .. ' on the controller' end
+	return 'Light on. Hold ' .. cancel_button() .. ' with the direction pad to move the beam; the mod says what it is on.'
+		.. (#where > 0 and (' ' .. table.concat(where, ' or ') .. ' says where things are.') or '')
+end
 -- Start, or any face button except the one Options makes cancel.
 local function confirm_fresh()
 	if pad_fresh('Start') then return true end
@@ -1876,11 +2048,45 @@ end
 local KB_ROWS = {[0x120] = 'ABCDEFGHIJKLM', [0x130] = 'NOPQRSTUVWXYZ'}
 local kb = {index = nil, scanAt = 0, key = nil, name = '', active = false}
 local function vu16(a) return memory.read_u16_be(a, 'VRAM') end
+-- What key a cursor sprite at table entry e is on, from its place on screen.
+local function kb_sprite_key(e)
+	local a = 0xFE00 + e * 8
+	local y, x = vu16(a) % 0x400, vu16(a + 6) % 0x200
+	local row = KB_ROWS[y]
+	if row then
+		local col = math.floor((x - 0x96 + 8) / 16)
+		if col >= 0 and col < 13 then return row:sub(col + 1, col + 1) end
+		return nil
+	elseif y == 0x140 then
+		if x < 0x9E then return '-'
+		elseif x < 0xAE then return '.'
+		elseif x < 0xBE then return "'"
+		elseif x < 0xF6 then return 'delete'
+		elseif x < 0x12A then return 'space'
+		else return 'OK' end
+	end
+	return nil
+end
+-- The game's own idea of the key under the cursor: every keyboard (and the videophone pad) is
+-- a layout table pointed to by 0x79F6, and 0x97F0 is the cursor's place in it. Codes 9 and 8
+-- are delete and OK.
+local RAM_KEYS = {[9] = 'delete', [8] = 'OK', [0x20] = 'space'}
+local function kb_ram_key()
+	local ptr = memory.read_u32_be(0x79F6, D)
+	if ptr <= 0 or ptr >= 0x80000 then return nil end
+	local c = u8(ptr + u8(0x97F0))
+	return RAM_KEYS[c] or ((c > 0x20 and c < 0x7F) and string.char(c) or nil)
+end
 local function kb_entry_ok(e)
 	local a = 0xFE00 + e * 8
+	if memory.read_u8(a + 2, 'VRAM') ~= 0x05 then return false end
 	-- Jordan's keyboard draws its cursor with tile 0x184; the one at Gibson's house uses 0x504.
 	local tile = vu16(a + 4) % 0x800
-	return (tile == 0x184 or tile == 0x504) and memory.read_u8(a + 2, 'VRAM') == 0x05
+	if tile == 0x184 or tile == 0x504 then return true end
+	-- Other keyboards (Napoleon's at Outer Heaven) load the cursor elsewhere, so any 16 by 16
+	-- sprite on a key counts when the game agrees that is the key the cursor is on.
+	local k = kb_sprite_key(e)
+	return k ~= nil and k == kb_ram_key()
 end
 local function kb_find()
 	for e = 0, 63 do   -- the sprite table at 0xFE00 runs to the end of VRAM
@@ -1903,21 +2109,7 @@ local function kb_key()
 	-- Napoleon's password keyboard on the videophone (0x9719 is 12) uses Jordan's cursor too.
 	kb.phone = u8(0x9719) == 12
 	kb.jordan = (vu16(a + 4) % 0x800) == 0x184 and not kb.phone
-	local y, x = vu16(a) % 0x400, vu16(a + 6) % 0x200
-	local row = KB_ROWS[y]
-	if row then
-		local col = math.floor((x - 0x96 + 8) / 16)
-		if col >= 0 and col < 13 then return row:sub(col + 1, col + 1) end
-		return nil
-	elseif y == 0x140 then
-		if x < 0x9E then return '-'
-		elseif x < 0xAE then return '.'
-		elseif x < 0xBE then return "'"
-		elseif x < 0xF6 then return 'delete'
-		elseif x < 0x12A then return 'space'
-		else return 'OK' end
-	end
-	return nil
+	return kb_sprite_key(kb.index)
 end
 local KEY_NAMES = {['-'] = 'dash', ['.'] = 'full stop', ["'"] = 'apostrophe', delete = 'delete', space = 'space', OK = 'OK, search'}
 local function on_jordan() return kb.jordan end
@@ -2046,6 +2238,7 @@ function A.tick()
 	captions()
 	dialogue()
 	menus()
+	flashlight()
 	shooting()
 end
 
