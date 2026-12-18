@@ -1784,7 +1784,7 @@ local function do_action(id)
 		if cap then say(cap); return end
 		if u8(0x9740) ~= 0 then
 			local page = read_page(u16(0x97D0), u16(0x9746), true)
-			last_message = page or read_message()
+			last_message = with_notes(page or read_message())
 		end
 		say(last_message ~= '' and last_message or 'No message yet.')
 	elseif id == 'menu' then
