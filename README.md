@@ -61,6 +61,8 @@ These are Genesis buttons. With BizHawk's standard controller setup an Xbox cont
 - The backup memory question, the title choice, the investigation files, and every Options setting.
 - Save slots, the computer Jordan, and the game over menu.
 - Picture words in the opening: the dedication, place and date captions, the cast and staff credits, and the Junker Headquarters caption.
+- In the hospital morgue, the faces that Metal Gear rebuilds from the skulls are named one by one, because they are only shown as pictures.
+- The end of an act, which is only drawn on screen, is said before the save question, for example "Act 2 end".
 
 Voiced scenes have no text in this version of the game, so the mod stays quiet while the actors speak.
 
@@ -74,13 +76,19 @@ Enemies beep from where they are, over and over: slowly at first, then faster th
 
 Without aim assist: press A to draw your blaster, hold the D pad toward the target (both directions for corners, nothing for the center) and press C to shoot.
 
-A short chime means you destroyed an enemy. Shooting a civilian says "You shot a civilian!". Getting hit plays a buzz and says your life, like "Hit! Life 4".
+A short chime means you destroyed an enemy. Shooting a civilian says "You shot a civilian!". Getting hit plays a buzz and says your life, like "Hit! Life 4". The start of each scene says which button fires, and "Shooting over" tells you when it ends, because some scenes go straight on into speech with no text.
+
+Bosses, like the snatcher at Freddy's apartment, attack from more than one spot (her head is "up", her body "center"). Every attack is spoken and aimed at like an enemy, and each one you leave hurts you, so keep firing.
 
 The Junker HQ shooting range uses the same nine spots, so practise there.
 
+At the end of Act 2 the Chief holds Mika hostage, chained in the middle with her arms out. Shoot only where you hear "Enemy". "Civilian" is Mika, and "Chief behind Mika, left" (or right) means he is leaning out behind her arm: a shot there hits her and costs you two lives. While your blaster points at her he shoots you, so with aim assist on, aim rests in a corner when nothing is showing. Without aim assist, hold a corner direction between shots.
+
 ## Videophone
 
-Choose Use Metal Gear, Videophone, Call. The arrows move between keys and each key is spoken. C types a key and reads back the number so far. B deletes a digit. The call goes through as soon as you type a number the game knows.
+Choose Use Metal Gear, Videophone, Call. The arrows move between keys and each key is spoken. C types a key and reads back the number so far. B deletes a digit. A number the game knows dials as soon as you type its 6th digit. If 6 digits do nothing, the mod tells you the number is not listed: press B to fix it, or type 4 more keys to dial it anyway. A number that is not in service only shows a picture, so the mod says "Not in service".
+
+The pad has no hang-up key: once it is open, the only way to close it is to dial. To give up on a call, type any 10 keys; that number is not in service and you are taken back to where you were. The pad starts on 0 each time. Its layout is 1 2 3, 4 5 6, 7 8 9, then star, 0, hash.
 
 When a question needs a number typed (Katrina asks her father's age), the same number pad is used and read the same way: type the digits, then press Start to answer.
 
@@ -88,7 +96,19 @@ When a question needs a number typed (Katrina asks her father's age), the same n
 
 When Jordan's ID file asks for a name, each key is spoken as you move: A to M on the top row, N to Z on the second, and dash, full stop, apostrophe, delete, space and OK on the bottom row. The select button (C with the standard controls) types the key and reads back the name so far. Choose OK to search. Keys are spoken as soon as the cursor moves.
 
-The same keyboard is read when a question needs a word typed (at Gibson's house); there, press Start when the answer is complete.
+The same keyboard is read when a question needs a word typed (at Gibson's house, the hospital list at Gillian's apartment, Napoleon's password on the videophone, or naming the patient at Outer Heaven); there, press Start when the answer is complete.
+
+## Dark rooms
+
+In a dark room Metal Gear turns on a light (Use Metal Gear, Turn On Light). Look and Investigate then act on whatever is in the middle of the beam. Hold B and use the direction pad to move the beam; without B the pad moves through the commands as usual. As the beam moves the mod names what it is on, for example "The vase", "Edge of the drawer, not in the middle of the beam", "Between two things" or "Nothing". Press L, or the right bumper, to hear what the beam is on and the direction of everything else in the room, nearest first, such as "The drawer: a little down and right". The beam is quick, so tap the direction while holding B to make small moves.
+
+## Montage
+
+When you build a montage on Jordan, each face shape, eyes, nose, mouth and hair style is only a picture, so the mod describes it after its name, for example "Nose 1, small, sharply pointed nose, 1 of 6".
+
+## Pictures with information
+
+A few things the game only shows as pictures are added to what Metal Gear says. Looking at Alton Plaza's advertising display tells you the videophone numbers on its adverts (Plato's Cavern is 69-1170). Gibson's floppy disk is read out in full.
 
 ## Long menus
 
@@ -121,7 +141,7 @@ These are the defaults; change them in Mod settings, Controls.
 | R | Left bumper | Repeat the last thing said |
 | T | B button | Read the current message again |
 | M | | Read the whole menu, or the current choice on special screens |
-| L | Right bumper | Life and targets in a shooting scene |
+| L | Right bumper | Life and targets in a shooting scene, or where things are in a dark room |
 | V | | Spoken target positions on or off |
 | B | | Target sounds on or off |
 | G | | Aim assist on or off |

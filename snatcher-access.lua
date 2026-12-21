@@ -1,4 +1,4 @@
--- Snatcher Access, version 0.39
+-- Snatcher Access, version 0.40
 -- Screen reader support for Snatcher (USA, Sega CD) in BizHawk (Genesis Plus GX core).
 -- Reads dialogue with speaker names, every command menu, the title/options/backup RAM
 -- screens, and announces targets during shooting scenes with speech and positional sounds.

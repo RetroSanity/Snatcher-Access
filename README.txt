@@ -70,6 +70,8 @@ Picture words in the opening: the dedication, place and date captions, the
 cast and staff credits, and the Junker Headquarters caption.
 In the hospital morgue, the faces that Metal Gear rebuilds from the skulls
 are named one by one, because they are only shown as pictures.
+The end of an act, which is only drawn on screen, is said before the save
+question, for example "Act 2 end".
 Voiced scenes have no text in this version of the game, so the mod stays
 quiet while the actors speak.
 
